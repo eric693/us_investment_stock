@@ -5,7 +5,9 @@
     <span class="appbar-name">Stock<b>Lens</b></span>
   </a>
   <nav class="appbar-links">
-    <a class="appbar-link{{ ' active' if p.startswith('/tw/board') }}" href="/tw/board">台股看盤</a>
+    {%- set is_txf = p == '/tw/board/chart' and request.args.get('code') == 'TXF' %}
+    <a class="appbar-link{{ ' active' if p.startswith('/tw/board') and not is_txf }}" href="/tw/board">台股看盤</a>
+    <a class="appbar-link{{ ' active' if is_txf }}" href="/tw/board/chart?code=TXF">台指期</a>
     <a class="appbar-link{{ ' active' if p == '/tw' }}" href="/tw">台股分析</a>
     <a class="appbar-link{{ ' active' if p.startswith('/etf') }}" href="/etf">台股ETF</a>
     <a class="appbar-link{{ ' active' if p == '/' }}" href="/">美股分析</a>

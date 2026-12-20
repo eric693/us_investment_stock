@@ -188,6 +188,7 @@ import etf_tw
 import tdcc
 import fear
 import nsf
+import txf
 
 
 def _hist(stock, period='1y', interval='1d', **kw):
@@ -3975,6 +3976,7 @@ etf_tw.init(app, login_required)
 tdcc.init(app, login_required)
 fear.init(app, login_required)
 nsf.init(app, login_required)
+txf.init(app, login_required)
 app.register_blueprint(notify.bp)
 
 

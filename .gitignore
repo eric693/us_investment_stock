@@ -26,3 +26,5 @@ fa_scan.db*
 tdcc.db*
 .fear_cache/
 .nsf_cache/
+txf.db*
+.txf_sync.lock

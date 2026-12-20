@@ -84,6 +84,32 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .foot { font-size: .72rem; color: var(--text-dim); padding: 0 6px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 kbd { font-family: 'JetBrains Mono', monospace; border: 1px solid var(--card-bd2); border-radius: 5px; padding: 0 5px; font-size: .68rem; }
 
+/* 台指期策略回測 */
+.bt { padding: 12px 16px; display: none; flex-direction: column; gap: 10px; flex-shrink: 0; }
+/* 台指期：圖表保留足夠高度，回測卡片往下捲 */
+body.fut .chart-col { overflow-y: auto; }
+body.fut .chart-box { flex: 0 0 auto; height: max(480px, calc(100vh - 300px)); }
+body.fut .stock-only { display: none; }
+.bt .pf select { width: auto; }
+.bt.show { display: flex; }
+.bt-top { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.bt-sig { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 10px; font-weight: 700; font-size: .86rem; background: var(--overlay-1); border: 1px solid var(--card-bd); }
+.bt-sig.up { background: rgba(255,77,106,.12); border-color: rgba(255,77,106,.35); }
+.bt-sig.dn { background: rgba(18,209,142,.12); border-color: rgba(18,209,142,.35); }
+.bt-sig small { font-weight: 500; color: var(--text-mid); font-size: .76rem; }
+.bt-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.kpi { padding: 8px 10px; border-radius: 10px; background: var(--surface-1); border: 1px solid var(--card-bd); }
+.kpi span { display: block; font-size: .66rem; color: var(--text-dim); letter-spacing: .06em; }
+.kpi b { font-family: 'JetBrains Mono', monospace; font-size: .95rem; }
+.bt table { width: 100%; border-collapse: collapse; font-size: .74rem; font-family: 'JetBrains Mono', monospace; }
+.bt th { text-align: right; color: var(--text-dim); font-weight: 600; font-family: 'Inter', 'Noto Sans TC', sans-serif; padding: 3px 8px; border-bottom: 1px solid var(--line); }
+.bt td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--line); }
+.bt th:first-child, .bt td:first-child { text-align: left; }
+.bt-note { font-size: .72rem; color: var(--text-dim); line-height: 1.6; }
+.bt-cols { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; }
+@media (max-width: 1000px) { .bt-cols { grid-template-columns: 1fr; } }
+.bt select { height: 28px; border-radius: 8px; border: 1px solid var(--card-bd); background: var(--surface-1); color: var(--text); font: inherit; font-size: .78rem; padding: 0 6px; }
+
 /* 側邊清單 */
 .side { width: 250px; display: flex; flex-direction: column; overflow: hidden; }
 .side-head { padding: 14px 16px 10px; display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--line); }
@@ -126,9 +152,10 @@ body.embed::before { display: none; }
       <div class="grp" id="maToggles"></div>
       <div class="grp" id="mainToggles"></div>
       <div class="grp" id="paneToggles"></div>
+      <div class="grp" id="stratGrp" style="display:none"></div>
       <div class="grp"><button class="pbtn" id="paramBtn" title="修改每個指標的參數">⚙ 指標參數</button></div>
       <div class="grp" id="unitGrp"><b>持股單位</b><span class="seg"><button data-unit="lots">張</button><button data-unit="pct">%</button></span></div>
-      <div class="grp"><b>持股均線</b><input class="inp" id="holdN" type="number" min="2" max="60" title="法人持股均線天數（3 或 5，可自訂）"><span>日</span></div>
+      <div class="grp" id="holdGrp"><b>持股均線</b><input class="inp" id="holdN" type="number" min="2" max="60" title="法人持股均線天數（3 或 5，可自訂）"><span>日</span></div>
       <div class="grp"><button class="help-btn" data-help="chart.basic"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4"/><path d="M12 17.3h.01"/></svg>操作說明</button></div>
       <div class="grp wheel-grp"><b>滾輪</b><span class="seg"><button data-wheel="switch" title="在圖上滾動滑鼠滾輪切換上一檔 / 下一檔">換股</button><button data-wheel="zoom" title="在圖上滾動滑鼠滾輪縮放 K 線">縮放</button></span></div>
     </div>
@@ -136,9 +163,10 @@ body.embed::before { display: none; }
       <div id="chart"></div>
       <div class="loading" id="loading">載入中…</div>
     </div>
+    <div class="bt card2" id="bt"></div>
     <div class="foot">
       <kbd>↑</kbd><kbd>↓</kbd><kbd>PgUp</kbd><kbd>PgDn</kbd> 或滑鼠滾輪切換個股・拖曳平移・<kbd>+</kbd><kbd>-</kbd> 縮放・<kbd>Esc</kbd> 回清單・
-      法人持股：投信／自營商為累計買賣超(張)，外資以實際持股張數為基準。<span id="srcNote"></span>
+      <span class="stock-only">法人持股：投信／自營商為累計買賣超(張)，外資以實際持股張數為基準。</span><span id="srcNote"></span>
     </div>
   </div>
   <aside class="side card2">
@@ -178,8 +206,11 @@ var MAS;
 const PANES = [
   ['vol','成交量'], ['kdj','KDJ'], ['rsi','RSI'], ['macd','MACD'],
   ['dmi','DMI'], ['atr','ATR'], ['cci','CCI'], ['wr','威廉'], ['bias','乖離'], ['obv','OBV'],
-  ['trust','投信持股'], ['foreign','外資持股'], ['dealer','自營商持股'], ['total','法人持股'],
+  ['trust','投信持股'], ['foreign','外資持股'], ['dealer','自營商持股'], ['total','法人持股'], ['eq','策略權益'],
 ];
+const HOLD_PANES = ['trust', 'foreign', 'dealer', 'total'];
+// 台指期沒有法人持股副圖；策略權益只有台指期有
+const panesFor = () => PANES.filter(([k]) => IS_FUT() ? !HOLD_PANES.includes(k) : k !== 'eq');
 // 每個指標的參數（可在「指標參數」面板修改，存在這台瀏覽器）
 const DEF_P = {ma: [5, 10, 20, 60, 120, 240], maType: 'SMA', boll: {n: 20, k: 2}, sar: {step: 0.02, max: 0.2}, dc: {n: 20},
   vol: {a: 5, b: 20}, kdj: {n: 9, m1: 3, m2: 3, hi: 80, lo: 20}, rsi: {a: 6, b: 12, hi: 70, lo: 30}, macd: {f: 12, s: 26, sig: 9},
@@ -203,6 +234,10 @@ const INTRADAY = ['1', '5', '15', '60'];
 const cfg = Object.assign({period:'D', ma:[5,10,20,60,120,240], boll:true, sar:false, dc:false, signals:true,
   panes:['vol','kdj','trust','foreign'], holdN:5, holdUnit:'lots', wheel: EMBED ? 'zoom' : 'switch', bars:120}, ls.get(CFG_KEY, {}));
 cfg.p = Object.assign(JSON.parse(JSON.stringify(DEF_P)), cfg.p || {});
+const DEF_ST = {on: true, kind: 'ma', side: 'long', contract: 'TX', slip: 1, sess: 'day', p: {st: {n: 10, k: 3}, dc: {n: 20, m: 10}, ma: {f: 10, s: 30}}};
+if (!cfg.st && !cfg.panes.includes('eq')) cfg.panes.push('eq');
+cfg.st = Object.assign(JSON.parse(JSON.stringify(DEF_ST)), cfg.st || {});
+cfg.st.p = Object.assign(JSON.parse(JSON.stringify(DEF_ST.p)), cfg.st.p);
 // 均線開關存的是「第幾條」：舊設定存的是天數，換成索引
 cfg.maOn = Array.isArray(cfg.maOn) ? cfg.maOn : cfg.p.ma.map((n, i) => (cfg.ma || []).includes(n) ? i : -1).filter(i => i >= 0);
 if (EMBED) { cfg.wheel = 'zoom'; document.body.classList.add('embed'); }
@@ -213,6 +248,7 @@ themeColors();
 let code = QS.get('code') || '2330';
 const INDEX_CODES = ['TAIEX', 'TPEX'];
 const IS_INDEX = () => INDEX_CODES.includes(code);
+const IS_FUT = () => code === 'TXF';
 let nav = ss.get('twNavList', null);
 let WATCH = [], WGROUPS = [], WNAMES = {};
 function setWatch(p) { WGROUPS = p.groups || []; WNAMES = p.names || {}; WATCH = [...new Set(WGROUPS.flatMap(g => g.codes))]; }
@@ -333,6 +369,100 @@ function psar(h, l, step=0.02, max=0.2) {
 const crossUp = (a, b, i) => i > 0 && a[i-1] != null && b[i-1] != null && a[i] != null && b[i] != null && a[i-1] <= b[i-1] && a[i] > b[i];
 const crossDn = (a, b, i) => i > 0 && a[i-1] != null && b[i-1] != null && a[i] != null && b[i] != null && a[i-1] >= b[i-1] && a[i] < b[i];
 
+// ── 台指期策略與回測 ──
+// 每根 K 棒收盤決定目標部位（+1 多 / 0 空手 / -1 空），下一根開盤成交；分 K 一律當沖（時段結束前平倉）。
+// 預設「均線 10/30 只做多」：2012–2026 日 K 回測，鄰近參數（10/20～15/40）結果都接近，前後半段都賺；
+// 做空在台股長期上漲下多半賠錢，SuperTrend 換個時段或參數結果就翻盤，所以不當預設。
+const STRATS = {
+  ma: {name: '均線交叉', p: [['f', '快線', 10], ['s', '慢線', 30]],
+       tip: '快線在慢線之上做多、之下做空（預設 10/30 只做多：回測最穩定）'},
+  st: {name: 'SuperTrend', p: [['n', 'ATR 週期', 10], ['k', 'ATR 倍數', 3]],
+       tip: '收盤突破 ATR 通道就轉向，停損線跟著價格移動；趨勢盤賺大段、盤整盤會被來回巴'},
+  dc: {name: '唐奇安突破', p: [['n', '進場：N 根新高 / 新低', 20], ['m', '出場：M 根反向', 10]],
+       tip: '收盤創 N 根新高做多、新低做空；跌破 M 根低點（或漲破 M 根高點）出場（海龜法則）'},
+};
+const CONTRACTS = {TX: ['大台', 200, 50], MTX: ['小台', 50, 25], TMF: ['微台', 10, 15]};   // [名稱, 每點元, 單邊手續費]
+function stratLines(bars, st) {
+  const H = bars.map(b => b.high), L = bars.map(b => b.low), C = bars.map(b => b.close), n = bars.length;
+  const want = new Array(n).fill(0), lines = {};
+  const p = st.p[st.kind];
+  if (st.kind === 'st') {
+    const A = atr(H, L, C, p.n), stop = new Array(n).fill(null);
+    let up = null, dn = null, tr = 0;
+    for (let i = 0; i < n; i++) {
+      if (A[i] == null) continue;
+      const mid = (H[i] + L[i]) / 2, u = mid + p.k * A[i], d = mid - p.k * A[i];
+      up = up == null || u < up || C[i-1] > up ? u : up;
+      dn = dn == null || d > dn || C[i-1] < dn ? d : dn;
+      if (tr === 0) tr = C[i] >= mid ? 1 : -1;
+      else if (tr === 1 && C[i] < dn) tr = -1;
+      else if (tr === -1 && C[i] > up) tr = 1;
+      want[i] = tr; stop[i] = tr === 1 ? dn : up;
+    }
+    lines.stop = stop;
+  } else if (st.kind === 'dc') {
+    const hi = new Array(n).fill(null), lo = new Array(n).fill(null), xh = new Array(n).fill(null), xl = new Array(n).fill(null);
+    let pos = 0;
+    for (let i = p.n; i < n; i++) {
+      hi[i] = Math.max(...H.slice(i - p.n, i)); lo[i] = Math.min(...L.slice(i - p.n, i));
+      xh[i] = Math.max(...H.slice(i - p.m, i)); xl[i] = Math.min(...L.slice(i - p.m, i));
+      if (C[i] > hi[i]) pos = 1;
+      else if (C[i] < lo[i]) pos = -1;
+      else if (pos === 1 && C[i] < xl[i]) pos = 0;
+      else if (pos === -1 && C[i] > xh[i]) pos = 0;
+      want[i] = pos;
+    }
+    // 圖上畫「現在要看的那條線」：持多看出場低點、持空看出場高點，空手看突破上下緣
+    lines.stop = want.map((w, i) => w === 1 ? xl[i] : w === -1 ? xh[i] : null);
+    lines.hi = hi; lines.lo = lo;
+  } else {
+    const a = sma(C, p.f), b = sma(C, p.s);
+    for (let i = 0; i < n; i++) want[i] = a[i] == null || b[i] == null ? 0 : a[i] > b[i] ? 1 : -1;
+    lines.fast = a; lines.slow = b;
+  }
+  const dir = st.side === 'long' ? 1 : st.side === 'short' ? -1 : 0;
+  if (dir) for (let i = 0; i < n; i++) if (want[i] !== dir) want[i] = 0;
+  return {want, lines};
+}
+function backtest(bars, want, st, intraday) {
+  const [cname, pv, fee] = CONTRACTS[st.contract] || CONTRACTS.TX;
+  const side = px => fee + px * pv * 0.00002 + st.slip * pv;            // 單邊成本（元）：手續費 + 期交稅 + 滑價
+  const n = bars.length, eq = new Array(n).fill(null), trades = [];
+  // 分 K：時段最後一根（下一根換時段或隔超過 30 分鐘）要平倉
+  const last = i => intraday && (i === n - 1 || bars[i+1].sess !== bars[i].sess || bars[i+1].time - bars[i].time > 1800);
+  let pos = 0, entry = 0, ei = -1, realized = 0;
+  const close = (i, px, why) => {
+    const pnl = (px - entry) * pos * pv - side(entry) - side(px);
+    trades.push({side: pos, ei, xi: i, entry, exit: px, pts: (px - entry) * pos, pnl, why});
+    realized += pnl; pos = 0;
+  };
+  for (let i = 0; i < n; i++) {
+    const b = bars[i];
+    if (i > 0) {                                     // 依上一根收盤的決定，在這一根開盤成交
+      const t = last(i - 1) ? 0 : want[i-1];
+      if (t !== pos) {
+        if (pos) close(i, b.open, '訊號');
+        if (t) { pos = t; entry = b.open; ei = i; }
+      }
+    }
+    if (pos && last(i)) close(i, b.close, '收盤平倉');
+    eq[i] = realized + (pos ? (b.close - entry) * pos * pv - side(entry) : 0);
+  }
+  return {trades, eq, pos, entry, ei, cname, pv};
+}
+function btStats(trades, eq, from, to) {
+  const t = trades.filter(x => x.ei >= from && x.ei < to);
+  if (!t.length) return null;
+  const pnl = t.map(x => x.pnl), win = pnl.filter(x => x > 0), loss = pnl.filter(x => x <= 0);
+  const gw = win.reduce((a, b) => a + b, 0), gl = -loss.reduce((a, b) => a + b, 0);
+  let peak = -Infinity, mdd = 0;
+  for (let i = from; i < to; i++) if (eq[i] != null) { peak = Math.max(peak, eq[i]); mdd = Math.min(mdd, eq[i] - peak); }
+  // 淨損益用權益曲線算（含未平倉的浮動損益），跟副圖一致
+  const e0 = from > 0 ? (eq[from - 1] || 0) : 0, net = (eq[to - 1] ?? 0) - e0;
+  return {n: t.length, net, win: win.length / t.length * 100, pf: gl ? gw / gl : Infinity, mdd,
+          avg: (gw - gl) / t.length, avgW: win.length ? gw / win.length : 0, avgL: loss.length ? -gl / loss.length : 0};
+}
+
 // 把逐日的法人持股對應到 K 棒（60 分：當日、週：該週最後一個交易日）
 function mapDaily(bars, days, vals) {
   const out = new Array(bars.length).fill(null);
@@ -417,11 +547,34 @@ function build() {
       (dcV ? `<span style="color:#38bdf8">DC(${P.dc.n}) ${fmt(dcV.up[i])} / ${fmt(dcV.dn[i])}</span>` : '');
   });
 
+  // 台指期策略：停損／反手線、買賣點
+  const markers = [];
+  let ST = null;
+  if (IS_FUT()) {
+    const sl = stratLines(bars, cfg.st);
+    ST = Object.assign(backtest(bars, sl.want, cfg.st, INTRADAY.includes(cfg.period)), sl);
+    if (cfg.st.on) {
+      const ln = ST.lines;
+      if (ln.stop) chart.addSeries(LC.LineSeries, line(UP, 2, {lineType: LC.LineType.WithSteps}))
+        .setData(bars.map((b, i) => ln.stop[i] == null ? {time: b.time} : {time: b.time, value: ln.stop[i], color: sl.want[i] === -1 ? DN : sl.want[i] === 1 ? UP : Theme.css('--text-dim')}));
+      if (ln.hi) [ln.hi, ln.lo].forEach(a => chart.addSeries(LC.LineSeries, line(alpha(Theme.css('--text-mid'), .6), 1, {lineStyle: LC.LineStyle.Dashed, lineType: LC.LineType.WithSteps})).setData(toSeries(bars, a)));
+      if (ln.fast) { chart.addSeries(LC.LineSeries, line('#f0b429', 1.5)).setData(toSeries(bars, ln.fast)); chart.addSeries(LC.LineSeries, line('#5b9bff', 1.5)).setData(toSeries(bars, ln.slow)); }
+      for (const t of ST.trades) {
+        markers.push({time: bars[t.ei].time, position: t.side > 0 ? 'belowBar' : 'aboveBar', color: t.side > 0 ? UP : DN,
+                      shape: t.side > 0 ? 'arrowUp' : 'arrowDown', text: t.side > 0 ? '多' : '空'});
+        if (t.why === '收盤平倉' || cfg.st.side !== 'both' || !ST.trades.some(u => u.ei === t.xi))
+          markers.push({time: bars[t.xi].time, position: t.side > 0 ? 'aboveBar' : 'belowBar', color: Theme.css('--text-mid'), shape: 'circle', text: '平'});
+      }
+      if (ST.pos) markers.push({time: bars[ST.ei].time, position: ST.pos > 0 ? 'belowBar' : 'aboveBar', color: ST.pos > 0 ? UP : DN,
+                                shape: ST.pos > 0 ? 'arrowUp' : 'arrowDown', text: ST.pos > 0 ? '多(持有中)' : '空(持有中)'});
+    }
+  }
+  renderBacktest(ST, bars);
+
   // 副圖
   let paneIdx = 0, kd = null;
-  const markers = [];
   const inst = DATA.inst;
-  for (const [key, label] of PANES) {
+  for (const [key, label] of panesFor()) {
     if (!cfg.panes.includes(key)) continue;
     paneIdx++;
     const p = paneIdx;
@@ -431,7 +584,7 @@ function build() {
       const v5 = sma(V, P.vol.a), v20 = sma(V, P.vol.b);
       chart.addSeries(LC.LineSeries, line(KDJ_C[0]), p).setData(toSeries(bars, v5));
       chart.addSeries(LC.LineSeries, line(KDJ_C[1]), p).setData(toSeries(bars, v20));
-      addLegend(p, i => `<span class="n">${IS_INDEX() ? '成交金額(億)' : '成交量(張)'}</span><span>${fmt(V[i], 0)}</span><span style="color:${KDJ_C[0]}">MA${P.vol.a} ${fmt(v5[i], 0)}</span><span style="color:${KDJ_C[1]}">MA${P.vol.b} ${fmt(v20[i], 0)}</span>`);
+      addLegend(p, i => `<span class="n">${IS_INDEX() ? '成交金額(億)' : IS_FUT() ? '成交量(口)' : '成交量(張)'}</span><span>${fmt(V[i], 0)}</span><span style="color:${KDJ_C[0]}">MA${P.vol.a} ${fmt(v5[i], 0)}</span><span style="color:${KDJ_C[1]}">MA${P.vol.b} ${fmt(v20[i], 0)}</span>`);
     } else if (key === 'rsi') {
       const r = rsi(C, P.rsi.a), r2 = P.rsi.b ? rsi(C, P.rsi.b) : null;
       const rs = chart.addSeries(LC.LineSeries, line(KDJ_C[0], 1.5), p);
@@ -487,6 +640,16 @@ function build() {
       chart.addSeries(LC.LineSeries, line(KDJ_C[1], 1.5, {priceFormat: {type: 'volume'}}), p).setData(toSeries(bars, v));
       if (m) chart.addSeries(LC.LineSeries, line(Theme.css('--text-mid'), 1, {lineStyle: LC.LineStyle.Dashed, priceFormat: {type: 'volume'}}), p).setData(toSeries(bars, m));
       addLegend(p, i => `<span class="n">OBV</span><span style="color:${KDJ_C[1]}">${fmt(v[i], 0)}</span>` + (m ? `<span>MA${P.obv.ma} ${fmt(m[i], 0)}</span>` : ''));
+    } else if (key === 'eq') {
+      // 策略權益（元，含成本）vs 同一段期間一直抱一口多單
+      // 圖表的 localization.priceFormatter 會蓋掉各序列的格式，所以直接以「萬」為單位畫
+      const pv = ST.pv, base = bars[0].open, hold = bars.map(b => (b.close - base) * pv), w = a => a.map(v => v == null ? null : v / 1e4);
+      const es = chart.addSeries(LC.BaselineSeries, {baseValue: {type: 'price', price: 0}, lineWidth: 2, priceLineVisible: false, lastValueVisible: true,
+        topLineColor: UP, topFillColor1: alpha(UP, .25), topFillColor2: alpha(UP, .03), bottomLineColor: DN, bottomFillColor1: alpha(DN, .03), bottomFillColor2: alpha(DN, .25)}, p);
+      es.setData(toSeries(bars, w(ST.eq)));
+      chart.addSeries(LC.LineSeries, line(Theme.css('--text-dim'), 1, {lineStyle: LC.LineStyle.Dashed}), p).setData(toSeries(bars, w(hold)));
+      addLegend(p, i => `<span class="n">策略權益（萬元，${ST.cname} 1 口，含成本）</span><span class="${ST.eq[i] >= 0 ? 'up' : 'dn'}">${ST.eq[i] >= 0 ? '+' : ''}${fmt(ST.eq[i] / 1e4, 1)}萬</span>` +
+        `<span style="color:var(--text-dim)">--- 一直抱多單 ${hold[i] >= 0 ? '+' : ''}${fmt(hold[i] / 1e4, 1)}萬</span>`);
     } else {
       // 持股比例（%）= 持股張數 ÷ 發行張數；投信／自營商的持股為累計買賣超估計，比例的「變化」才精確
       const asPct = cfg.holdUnit === 'pct' && DATA.issued && !IS_INDEX();
@@ -548,6 +711,81 @@ function build() {
   requestAnimationFrame(() => { placeLegends(); showLegend(n - 1); });
 }
 
+// ── 台指期回測卡片 ──
+const money = v => (v >= 0 ? '+' : '−') + fmt(Math.abs(v) / 1e4, 1) + '萬';
+function renderBacktest(R, bars) {
+  const box = $('#bt');
+  box.classList.toggle('show', !!R);
+  if (!R) { box.innerHTML = ''; return; }
+  const S = cfg.st, def = STRATS[S.kind], n = bars.length, P = S.p[S.kind], intraday = INTRADAY.includes(cfg.period);
+  const dt = i => { const t = bars[i].time; return typeof t === 'number' ? new Date(t * 1000).toISOString().slice(5, 16).replace('T', ' ') : t; };
+  const i = n - 1, c = bars[i].close, ln = R.lines;
+  // 目前訊號與下一步
+  let sig, cls = '', next = '';
+  if (R.pos) {
+    const fl = (c - R.entry) * R.pos * R.pv;
+    cls = R.pos > 0 ? 'up' : 'dn';
+    sig = `${R.pos > 0 ? '▲ 持有多單' : '▼ 持有空單'} <small>${dt(R.ei)} 進場 ${fmt(R.entry, 0)}・浮動 ${R.pos * (c - R.entry) >= 0 ? '+' : ''}${fmt(R.pos * (c - R.entry), 0)} 點（${money(fl)}）</small>`;
+  } else sig = '◆ 空手觀望';
+  const want = R.want[i];
+  if (S.kind === 'st' && ln.stop[i] != null)
+    next = want === 1 ? `收盤跌破 <b>${fmt(ln.stop[i], 0)}</b> → ${S.side === 'long' ? '出場' : '反手做空'}` : want === -1 ? `收盤站上 <b>${fmt(ln.stop[i], 0)}</b> → ${S.side === 'short' ? '回補' : '反手做多'}` : `收盤站上 <b>${fmt(ln.stop[i], 0)}</b> → 做多`;
+  else if (S.kind === 'dc' && ln.hi[i] != null)
+    next = want === 1 ? `收盤跌破 <b>${fmt(ln.stop[i], 0)}</b> → 出場` : want === -1 ? `收盤站上 <b>${fmt(ln.stop[i], 0)}</b> → 回補` :
+      `收盤突破 <b>${fmt(ln.hi[i], 0)}</b> → 做多・跌破 <b>${fmt(ln.lo[i], 0)}</b> → 做空`;
+  else if (S.kind === 'ma') next = `MA${P.f} ${fmt(ln.fast[i], 0)} / MA${P.s} ${fmt(ln.slow[i], 0)}：快線穿越慢線就換方向`;
+  if (want !== R.pos && !intraday) next = `<b>本根收盤後訊號：${want > 0 ? '做多' : want < 0 ? '做空' : '平倉'}</b>，下一根開盤執行・` + next;
+
+  const all = btStats(R.trades, R.eq, 0, n), half = Math.floor(n / 2);
+  const h1 = btStats(R.trades, R.eq, 0, half), h2 = btStats(R.trades, R.eq, half, n);
+  const holdPnl = (c - bars[0].open) * R.pv;
+  const kpi = (l, v, cl = '') => `<div class="kpi"><span>${l}</span><b class="${cl}">${v}</b></div>`;
+  const dd = k => intraday ? dt(k).slice(0, 5) : dt(k);
+  const row = (l, s, a, b) => s ? `<tr><td>${l}<br><span style="color:var(--text-dim)">${dd(a)} ~ ${dd(b)}</span></td><td>${s.n}</td><td>${fmt(s.win, 0)}%</td><td>${s.pf === Infinity ? '∞' : fmt(s.pf)}</td><td class="${s.net >= 0 ? 'up' : 'dn'}">${money(s.net)}</td><td class="dn">${money(s.mdd)}</td></tr>` : `<tr><td>${l}</td><td colspan="5" style="text-align:center">沒有交易</td></tr>`;
+  const recent = R.trades.slice(-10).reverse().map(t => `<tr><td>${dt(t.ei)}</td><td class="${t.side > 0 ? 'up' : 'dn'}">${t.side > 0 ? '多' : '空'}</td><td>${fmt(t.entry, 0)}</td><td>${fmt(t.exit, 0)}</td><td class="${t.pts >= 0 ? 'up' : 'dn'}">${t.pts >= 0 ? '+' : ''}${fmt(t.pts, 0)}</td><td class="${t.pnl >= 0 ? 'up' : 'dn'}">${money(t.pnl)}</td></tr>`).join('');
+  const params = def.p.map(([k, l]) => `<label class="pf" style="margin:0">${l}<input type="number" step="any" min="1" data-sp="${k}" value="${P[k]}"></label>`).join('');
+  box.innerHTML = `
+    <div class="bt-top">
+      <span class="bt-sig ${cls}">${sig}</span><span style="font-size:.8rem">${next}</span>
+    </div>
+    <div class="bt-top" style="font-size:.76rem;color:var(--text-mid)">
+      <b>${def.name}</b>${params}
+      <label class="pf" style="margin:0">合約<select data-sc="contract">${Object.entries(CONTRACTS).map(([k, [nm, pv]]) => `<option value="${k}" ${k === S.contract ? 'selected' : ''}>${nm}（1點${pv}元）</option>`).join('')}</select></label>
+      <label class="pf" style="margin:0">滑價(點/邊)<input type="number" step="any" min="0" data-sc="slip" value="${S.slip}"></label>
+      <button class="pb ghost" data-sreset style="height:28px;padding:0 10px">恢復預設</button>
+    </div>
+    ${all ? `<div class="bt-kpis">
+      ${kpi('回測淨損益（1 口）', money(all.net), all.net >= 0 ? 'up' : 'dn')}
+      ${kpi('一直抱多單', money(holdPnl), holdPnl >= 0 ? 'up' : 'dn')}
+      ${kpi('交易次數', all.n)}${kpi('勝率', fmt(all.win, 0) + '%')}
+      ${kpi('獲利因子', all.pf === Infinity ? '∞' : fmt(all.pf), all.pf >= 1 ? 'up' : 'dn')}
+      ${kpi('最大回撤', money(all.mdd), 'dn')}
+      ${kpi('平均每筆', money(all.avg), all.avg >= 0 ? 'up' : 'dn')}
+      ${kpi('平均賺 / 賠', money(all.avgW) + ' / ' + money(all.avgL))}
+    </div>
+    <div class="bt-cols">
+      <div><table><tr><th>穩定度（前後半段分開看）</th><th>筆數</th><th>勝率</th><th>獲利因子</th><th>淨損益</th><th>最大回撤</th></tr>
+        ${row('前半段', h1, 0, half - 1)}${row('後半段', h2, half, n - 1)}</table></div>
+      <div><table><tr><th>最近交易</th><th>方向</th><th>進場</th><th>出場</th><th>點數</th><th>損益</th></tr>${recent}</table></div>
+    </div>` : '<div class="bt-note">這段資料內沒有任何交易。</div>'}
+    <div class="bt-note">回測規則：收盤出訊號、下一根開盤成交${intraday ? '，分 K 一律當沖（每個時段最後一根收盤平倉）' : ''}；成本含手續費、期交稅（十萬分之二）與每邊 ${S.slip} 點滑價。
+      ${intraday ? '分 K 歷史只有最近幾十個交易日，樣本少，結果參考就好。' : '日 K 已做換月調整。'}
+      前後半段都賺、獲利因子都在 1 以上，才比較像真的有優勢而不是運氣。過去績效不代表未來，保證金交易可能虧損超過本金。</div>`;
+}
+document.getElementById('bt').addEventListener('change', e => {
+  const x = e.target, S = cfg.st;
+  if (x.dataset.sp) { const v = +x.value; if (v > 0) S.p[S.kind][x.dataset.sp] = v; }
+  else if (x.dataset.sc === 'contract') S.contract = x.value;
+  else if (x.dataset.sc === 'slip') S.slip = Math.max(0, +x.value || 0);
+  else return;
+  saveCfg(); if (DATA) { cfg._keepRange = true; build(); }
+});
+document.getElementById('bt').addEventListener('click', e => {
+  if (!e.target.closest('[data-sreset]')) return;
+  cfg.st.p[cfg.st.kind] = JSON.parse(JSON.stringify(DEF_ST.p[cfg.st.kind])); cfg.st.contract = 'TX'; cfg.st.slip = 1;
+  saveCfg(); if (DATA) { cfg._keepRange = true; build(); }
+});
+
 let NSF_ROUNDS = null;      // 加權指數圖標出國安基金歷次進退場
 if (code === 'TAIEX') {
   fetch('/api/nsf').then(r => r.json()).then(j => {
@@ -577,9 +815,10 @@ document.addEventListener('mouseup', () => setTimeout(placeLegends, 30));   // �
 
 // ── 資料 ──
 function fetchChart(c) {
-  const key = c + ':' + cfg.period;
+  const fut = c === 'TXF', key = c + ':' + cfg.period + (fut ? ':' + cfg.st.sess : '');
   if (!cache.has(key)) {
-    const p = api(`/api/tw/board/chart/${encodeURIComponent(c)}?period=${cfg.period}`);
+    const p = api(fut ? `/api/tw/txf/chart?period=${cfg.period}&session=${cfg.st.sess}`
+                      : `/api/tw/board/chart/${encodeURIComponent(c)}?period=${cfg.period}`);
     p.catch(() => cache.delete(key));
     cache.set(key, p);
     if (cache.size > 40) cache.delete(cache.keys().next().value);
@@ -600,7 +839,7 @@ async function load() {
     if (seq !== loadSeq) return;
     DATA = d;
     document.title = `${d.code} ${d.name} — 技術分析`;
-    $('#srcNote').textContent = String(d.source).startsWith('official') ? '日 K 以證交所／櫃買中心官方資料為主' + (String(d.source).includes('realtime') ? '，今日為盤中即時報價。' : '。') : '';
+    $('#srcNote').textContent = d.note ? d.note : String(d.source).startsWith('official') ? '日 K 以證交所／櫃買中心官方資料為主' + (String(d.source).includes('realtime') ? '，今日為盤中即時報價。' : '。') : '';
     build();
     $('#loading').style.display = 'none';
   } catch (e) {
@@ -617,12 +856,12 @@ async function loadQuote() {
   clearTimeout(quoteTimer);
   const c = code;
   try {
-    const q = await api('/api/tw/board/quote/' + encodeURIComponent(c));
+    const q = await api(c === 'TXF' ? '/api/tw/txf/quote' : '/api/tw/board/quote/' + encodeURIComponent(c));
     if (c !== code) return;
     const cc = q.chg > 0 ? 'up' : q.chg < 0 ? 'dn' : '';
-    const metaTxt = q.kind === 'index' ? (q.market === 'TSE' ? '證交所' : '櫃買中心') + '・大盤指數' : ({TSE: '上市', ESB: '興櫃'}[q.market] || '上櫃') + (q.industry ? '・' + q.industry : '');
+    const metaTxt = q.kind === 'future' ? '期交所・' + (q.contract || '近月') + (q.spot ? '・現貨 ' + fmt(q.spot) + '・價差 ' + fmt(q.price - q.spot, 0) : '') : q.kind === 'index' ? (q.market === 'TSE' ? '證交所' : '櫃買中心') + '・大盤指數' : ({TSE: '上市', ESB: '興櫃'}[q.market] || '上櫃') + (q.industry ? '・' + q.industry : '');
     $('#title').innerHTML = `<div class="code">${esc(q.code)}<span class="meta">${esc(metaTxt)}</span></div><div class="name">${esc(q.name)}</div>`;
-    $('#star').style.visibility = q.kind === 'index' ? 'hidden' : '';
+    $('#star').style.visibility = q.kind === 'index' || q.kind === 'future' ? 'hidden' : '';
     const ent = nav && nav.list.find(x => x[0] === q.code);
     if (ent && ent[1] === ent[0]) { ent[1] = q.name; $('#sideList').dataset.key = ''; renderNav(); }
     $('#px').className = 'px ' + cc; $('#px').textContent = fmt(q.price);
@@ -705,19 +944,37 @@ function renderTools() {
   document.querySelectorAll('[data-period]').forEach(b => b.classList.toggle('on', b.dataset.period === cfg.period));
   document.querySelectorAll('[data-wheel]').forEach(b => b.classList.toggle('on', b.dataset.wheel === cfg.wheel));
   document.querySelectorAll('[data-unit]').forEach(b => b.classList.toggle('on', b.dataset.unit === cfg.holdUnit));
-  $('#unitGrp').style.display = IS_INDEX() ? 'none' : '';
+  $('#unitGrp').style.display = IS_INDEX() || IS_FUT() ? 'none' : '';
+  $('#holdGrp').style.display = IS_FUT() ? 'none' : '';
+  $('#stratGrp').style.display = IS_FUT() ? '' : 'none';
+  document.body.classList.toggle('fut', IS_FUT());
+  if (IS_FUT()) {
+    const S = cfg.st, seg = (k, opts) => `<span class="seg">${opts.map(([v, l, t]) => `<button data-st="${k}" data-v="${v}"${t ? ` title="${t}"` : ''} class="${String(S[k]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</span>`;
+    $('#stratGrp').innerHTML = `<b>策略</b><span class="tg${S.on ? ' on' : ''}" data-st="on" data-v="toggle" title="在圖上標示策略的買賣點與停損線">買賣點</span>` +
+      seg('kind', Object.entries(STRATS).map(([k, x]) => [k, x.name, x.tip])) +
+      seg('side', [['both', '多空'], ['long', '只做多'], ['short', '只做空']]) +
+      `<b style="margin-left:8px">時段</b>` + seg('sess', [['day', '日盤', '只用日盤 08:45–13:45'], ['all', '全盤', '日盤 + 夜盤 15:00–05:00']]);
+  }
   const mn = cfg.p.maType === 'EMA' ? 'EMA' : 'MA';
   $('#maToggles').innerHTML = '<b>均線</b>' + MAS.map(([n, c], k) => n ? `<span class="tg${cfg.maOn.includes(k) ? ' on' : ''}" data-ma="${k}"><i style="background:${c}"></i>${mn}${n}</span>` : '').join('');
   $('#mainToggles').innerHTML = `<span class="tg${cfg.boll ? ' on' : ''}" data-flag="boll"><i style="background:var(--text-dim)"></i>布林</span>` +
     `<span class="tg${cfg.sar ? ' on' : ''}" data-flag="sar"><i style="background:var(--accent)"></i>SAR</span>` +
     `<span class="tg${cfg.dc ? ' on' : ''}" data-flag="dc"><i style="background:#38bdf8"></i>唐奇安</span>` +
-    `<span class="tg${cfg.signals ? ' on' : ''}" data-flag="signals" title="在日 K 上標示：法人持股線穿越持股均線">選股訊號</span>`;
-  $('#paneToggles').innerHTML = '<b>副圖</b>' + PANES.map(([k, l]) => `<span class="tg${cfg.panes.includes(k) ? ' on' : ''}" data-pane="${k}">${HOLD_COLOR[k] ? `<i style="background:${HOLD_COLOR[k]}"></i>` : ''}${IS_INDEX() ? l.replace('持股', '買賣超') : l}</span>`).join('');
+    (IS_FUT() ? '' : `<span class="tg${cfg.signals ? ' on' : ''}" data-flag="signals" title="在日 K 上標示：法人持股線穿越持股均線">選股訊號</span>`);
+  $('#paneToggles').innerHTML = '<b>副圖</b>' + panesFor().map(([k, l]) => `<span class="tg${cfg.panes.includes(k) ? ' on' : ''}" data-pane="${k}">${HOLD_COLOR[k] ? `<i style="background:${HOLD_COLOR[k]}"></i>` : ''}${IS_INDEX() ? l.replace('持股', '買賣超') : l}</span>`).join('');
   $('#holdN').value = cfg.holdN;
 }
 document.querySelector('.tools').addEventListener('click', e => {
-  const t = e.target.closest('[data-period],[data-wheel],[data-ma],[data-flag],[data-pane],[data-unit]');
+  const t = e.target.closest('[data-period],[data-wheel],[data-ma],[data-flag],[data-pane],[data-unit],[data-st]');
   if (!t) return;
+  if (t.dataset.st) {
+    const k = t.dataset.st, v = t.dataset.v;
+    if (k === 'on') cfg.st.on = !cfg.st.on; else cfg.st[k] = v;
+    saveCfg(); renderTools();
+    if (k === 'sess') return load();
+    if (DATA) { cfg._keepRange = true; build(); }
+    return;
+  }
   if (t.dataset.period) { cfg.period = t.dataset.period; saveCfg(); renderTools(); return load(); }
   if (t.dataset.wheel) { cfg.wheel = t.dataset.wheel; }
   if (t.dataset.unit) { cfg.holdUnit = t.dataset.unit; }
