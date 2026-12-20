@@ -122,7 +122,7 @@ body.embed::before { display: none; }
       </div>
     </div>
     <div class="tools card2">
-      <div class="grp"><b>週期</b><span class="seg"><button data-period="1">1分</button><button data-period="15">15分</button><button data-period="60">60分</button><button data-period="D">日</button><button data-period="W">週</button><button data-period="M">月</button></span></div>
+      <div class="grp"><b>週期</b><span class="seg"><button data-period="1">1分</button><button data-period="5">5分</button><button data-period="15">15分</button><button data-period="60">60分</button><button data-period="D">日</button><button data-period="W">週</button><button data-period="M">月</button></span></div>
       <div class="grp" id="maToggles"></div>
       <div class="grp" id="mainToggles"></div>
       <div class="grp" id="paneToggles"></div>
@@ -199,14 +199,14 @@ var HOLD_COLOR, KDJ_C;
 const QS = new URLSearchParams(location.search);
 const EMBED = QS.get('embed') === '1';
 const CFG_KEY = EMBED ? 'twChartCfgEmbed' : 'twChartCfg';
-const INTRADAY = ['1', '15', '60'];
+const INTRADAY = ['1', '5', '15', '60'];
 const cfg = Object.assign({period:'D', ma:[5,10,20,60,120,240], boll:true, sar:false, dc:false, signals:true,
   panes:['vol','kdj','trust','foreign'], holdN:5, holdUnit:'lots', wheel: EMBED ? 'zoom' : 'switch', bars:120}, ls.get(CFG_KEY, {}));
 cfg.p = Object.assign(JSON.parse(JSON.stringify(DEF_P)), cfg.p || {});
 // 均線開關存的是「第幾條」：舊設定存的是天數，換成索引
 cfg.maOn = Array.isArray(cfg.maOn) ? cfg.maOn : cfg.p.ma.map((n, i) => (cfg.ma || []).includes(n) ? i : -1).filter(i => i >= 0);
 if (EMBED) { cfg.wheel = 'zoom'; document.body.classList.add('embed'); }
-if (QS.get('period') && ['1','15','60','D','W','M'].includes(QS.get('period'))) cfg.period = QS.get('period');
+if (QS.get('period') && ['1','5','15','60','D','W','M'].includes(QS.get('period'))) cfg.period = QS.get('period');
 const saveCfg = () => ls.set(CFG_KEY, cfg);
 themeColors();
 

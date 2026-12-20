@@ -1863,10 +1863,10 @@ def _yf_bars_symbol(sym, period):
 
 _bar_cache = {}
 # 週期 → (yfinance period, interval, 快取秒數)
-PERIODS = {'1': ('7d', '1m', 30), '15': ('60d', '15m', 60), '60': ('2y', '60m', 120),
+PERIODS = {'1': ('7d', '1m', 30), '5': ('60d', '5m', 60), '15': ('60d', '15m', 60), '60': ('2y', '60m', 120),
            'D': ('5y', '1d', 600), 'W': ('15y', '1d', 1800), 'M': ('max', '1d', 3600),
            'DL': ('max', '1d', 3600)}   # DL：週／月線用的長期日線歷史
-INTRADAY = ('1', '15', '60')
+INTRADAY = ('1', '5', '15', '60')
 
 
 def _daily_bars(code, market, long=False):
@@ -2016,7 +2016,7 @@ def _index_chart(code, period):
 def api_chart(code):
     period = request.args.get('period', 'D')
     if period not in PERIODS or period == 'DL':
-        return jsonify(error='period 必須是 1 / 15 / 60 / D / W / M'), 400
+        return jsonify(error='period 必須是 1 / 5 / 15 / 60 / D / W / M'), 400
     if code in INDEX_META:
         res, err = _index_chart(code, period)
         return (jsonify(error=err), 400) if err else jsonify(res)
