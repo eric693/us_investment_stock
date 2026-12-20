@@ -194,8 +194,10 @@ def sync_ticks(days=40):
 # ── 連續月 ──
 def continuous_daily(session='day'):
     """日線連續月。session='day' 只用一般時段；'all' = 前一晚夜盤 + 當天日盤合成一根。
-    回傳 list of dict(day, open, high, low, close, volume, oi, month, adj)：價格已向後調整，
-    最新一段等於實際價位；adj 是該根被加上的調整點數。"""
+    回傳 list of dict(day, open, high, low, close, volume, oi, month, adj, on, intra)：價格已向後調整，
+    最新一段等於實際價位；adj 是該根被加上的調整點數。
+    on = 隔夜點數（同一契約：前一天日盤收盤 → 當天日盤開盤，含夜盤與跳空）；
+    intra = 日盤內點數（當天日盤開盤 → 收盤）。兩者都用同一契約的原始價，不受換月影響。"""
     with _db() as con:
         rows = con.execute('SELECT date, session, month, open, high, low, close, volume, oi FROM daily '
                            'ORDER BY date').fetchall()
@@ -203,11 +205,15 @@ def continuous_daily(session='day'):
     for d, s, m, o, h, l, c, v, oi in rows:
         by.setdefault(d, {}).setdefault(s, {})[m] = (o, h, l, c, v, oi)
     days = sorted(d for d in by if 'day' in by[d])
-    bars = []
+    bars, prev = [], None
     for d in days:
         day = by[d]['day']
         month = max(day, key=lambda m: day[m][4])
         o, h, l, c, v, oi = day[month]
+        pc = prev.get(month, (None,) * 4)[3] if prev else None
+        on = round(o - pc, 2) if o is not None and pc is not None else None
+        intra = round(c - o, 2) if o is not None else None
+        prev = day
         if session == 'all':
             nt = by[d].get('night', {}).get(month)
             if nt and nt[0] is not None:
@@ -217,7 +223,8 @@ def continuous_daily(session='day'):
                 v += nt[4]
         if o is None or h is None or l is None:
             o = h = l = c
-        bars.append(dict(day=d, open=o, high=h, low=l, close=c, volume=v, oi=oi, month=month, raw=by[d]['day']))
+        bars.append(dict(day=d, open=o, high=h, low=l, close=c, volume=v, oi=oi, month=month, raw=by[d]['day'],
+                         on=on, intra=intra))
     # 向後調整：從最新往回走，遇到換月就把舊契約的價格平移到新契約的水位
     adj = 0.0
     for i in range(len(bars) - 1, -1, -1):
@@ -355,7 +362,7 @@ def _to_chart(b, intraday):
         return dict(time=tv, day=b['ts'][:10], open=b['open'], high=b['high'], low=b['low'], close=b['close'],
                     volume=b['volume'], sess='D' if b['day_session'] else 'N')
     return dict(time=b['day'], day=b['day'], open=b['open'], high=b['high'], low=b['low'], close=b['close'],
-                volume=b['volume'], oi=b.get('oi'), adj=b.get('adj', 0))
+                volume=b['volume'], oi=b.get('oi'), adj=b.get('adj', 0), on=b.get('on'), intra=b.get('intra'))
 
 
 def _resample_days(bars, period):
@@ -369,6 +376,9 @@ def _resample_days(bars, period):
             o = out[-1]
             o['high'] = max(o['high'], b['high']); o['low'] = min(o['low'], b['low'])
             o['close'] = b['close']; o['volume'] += b['volume']; o['oi'] = b.get('oi')
+            for k in ('on', 'intra'):       # 週／月：把每天的隔夜、日盤點數加總
+                if b.get(k) is not None:
+                    o[k] = round((o.get(k) or 0) + b[k], 2)
         else:
             out.append(dict(b, _k=k))
     for o in out:
@@ -391,7 +401,8 @@ def chart(period, session='day'):
                 q = mis_quote()
                 if q and q['date'] > daily[-1]['day'] and q['price'] and q['open']:
                     daily.append(dict(day=q['date'], open=q['open'], high=q['high'], low=q['low'], close=q['price'],
-                                      volume=q['volume'], oi=q['oi'], adj=0))
+                                      volume=q['volume'], oi=q['oi'], adj=0,
+                                      on=round(q['open'] - daily[-1]['close'], 2), intra=round(q['price'] - q['open'], 2)))
             except Exception as e:
                 print(f'[txf] mis: {e}', flush=True)
         bars = [_to_chart(b, False) for b in _resample_days(daily, period)]

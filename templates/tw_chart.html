@@ -206,11 +206,12 @@ var MAS;
 const PANES = [
   ['vol','成交量'], ['kdj','KDJ'], ['rsi','RSI'], ['macd','MACD'],
   ['dmi','DMI'], ['atr','ATR'], ['cci','CCI'], ['wr','威廉'], ['bias','乖離'], ['obv','OBV'],
-  ['trust','投信持股'], ['foreign','外資持股'], ['dealer','自營商持股'], ['total','法人持股'], ['eq','策略權益'],
+  ['trust','投信持股'], ['foreign','外資持股'], ['dealer','自營商持股'], ['total','法人持股'], ['eq','策略權益'], ['onid','隔夜/日盤'],
 ];
 const HOLD_PANES = ['trust', 'foreign', 'dealer', 'total'];
 // 台指期沒有法人持股副圖；策略權益只有台指期有
-const panesFor = () => PANES.filter(([k]) => IS_FUT() ? !HOLD_PANES.includes(k) : k !== 'eq');
+const FUT_PANES = ['eq', 'onid'];
+const panesFor = () => PANES.filter(([k]) => IS_FUT() ? !HOLD_PANES.includes(k) : !FUT_PANES.includes(k));
 // 每個指標的參數（可在「指標參數」面板修改，存在這台瀏覽器）
 const DEF_P = {ma: [5, 10, 20, 60, 120, 240], maType: 'SMA', boll: {n: 20, k: 2}, sar: {step: 0.02, max: 0.2}, dc: {n: 20},
   vol: {a: 5, b: 20}, kdj: {n: 9, m1: 3, m2: 3, hi: 80, lo: 20}, rsi: {a: 6, b: 12, hi: 70, lo: 30}, macd: {f: 12, s: 26, sig: 9},
@@ -234,8 +235,9 @@ const INTRADAY = ['1', '5', '15', '60'];
 const cfg = Object.assign({period:'D', ma:[5,10,20,60,120,240], boll:true, sar:false, dc:false, signals:true,
   panes:['vol','kdj','trust','foreign'], holdN:5, holdUnit:'lots', wheel: EMBED ? 'zoom' : 'switch', bars:120}, ls.get(CFG_KEY, {}));
 cfg.p = Object.assign(JSON.parse(JSON.stringify(DEF_P)), cfg.p || {});
-const DEF_ST = {on: true, kind: 'ma', side: 'long', contract: 'TX', slip: 1, sess: 'day', p: {st: {n: 10, k: 3}, dc: {n: 20, m: 10}, ma: {f: 10, s: 30}}};
+const DEF_ST = {on: true, kind: 'ma', side: 'long', contract: 'TX', slip: 1, sess: 'day', p: {st: {n: 10, k: 3}, dc: {n: 20, m: 10}, ma: {f: 10, s: 30}, on: {ma: 0}}};
 if (!cfg.st && !cfg.panes.includes('eq')) cfg.panes.push('eq');
+if (!cfg.stOnid) { cfg.stOnid = true; if (!cfg.panes.includes('onid')) cfg.panes.push('onid'); }   // 新增的副圖預設打開
 cfg.st = Object.assign(JSON.parse(JSON.stringify(DEF_ST)), cfg.st || {});
 cfg.st.p = Object.assign(JSON.parse(JSON.stringify(DEF_ST.p)), cfg.st.p);
 // 均線開關存的是「第幾條」：舊設定存的是天數，換成索引
@@ -378,6 +380,8 @@ const STRATS = {
        tip: '快線在慢線之上做多、之下做空（預設 10/30 只做多：回測最穩定）'},
   st: {name: 'SuperTrend', p: [['n', 'ATR 週期', 10], ['k', 'ATR 倍數', 3]],
        tip: '收盤突破 ATR 通道就轉向，停損線跟著價格移動；趨勢盤賺大段、盤整盤會被來回巴'},
+  on: {name: '隔夜持有', p: [['ma', '均線過濾（0 = 每天都持有）', 0]], daily: true,
+       tip: '每天日盤收盤買進 1 口、隔天開盤賣出，白天不持倉。2012–2026 台指期的漲幅幾乎都在收盤到隔天開盤之間'},
   dc: {name: '唐奇安突破', p: [['n', '進場：N 根新高 / 新低', 20], ['m', '出場：M 根反向', 10]],
        tip: '收盤創 N 根新高做多、新低做空；跌破 M 根低點（或漲破 M 根高點）出場（海龜法則）'},
 };
@@ -415,6 +419,11 @@ function stratLines(bars, st) {
     // 圖上畫「現在要看的那條線」：持多看出場低點、持空看出場高點，空手看突破上下緣
     lines.stop = want.map((w, i) => w === 1 ? xl[i] : w === -1 ? xh[i] : null);
     lines.hi = hi; lines.lo = lo;
+  } else if (st.kind === 'on') {
+    const m = p.ma ? sma(C, p.ma) : null;
+    for (let i = 0; i < n; i++) want[i] = !m ? 1 : m[i] != null && C[i] > m[i] ? 1 : 0;
+    if (m) lines.ma = m;
+    return {want, lines};                              // 只做多，不套用方向設定
   } else {
     const a = sma(C, p.f), b = sma(C, p.s);
     for (let i = 0; i < n; i++) want[i] = a[i] == null || b[i] == null ? 0 : a[i] > b[i] ? 1 : -1;
@@ -449,6 +458,23 @@ function backtest(bars, want, st, intraday) {
     eq[i] = realized + (pos ? (b.close - entry) * pos * pv - side(entry) : 0);
   }
   return {trades, eq, pos, entry, ei, cname, pv};
+}
+// 隔夜持有：第 i 根收盤買進、第 i+1 根開盤賣出；損益用後端算好的同契約隔夜點數（bars[i+1].on），不受換月影響
+function backtestOvernight(bars, want, st) {
+  const [cname, pv, fee] = CONTRACTS[st.contract] || CONTRACTS.TX;
+  const side = px => fee + px * pv * 0.00002 + st.slip * pv;
+  const n = bars.length, eq = new Array(n).fill(null), trades = [];
+  let realized = 0;
+  for (let i = 0; i < n; i++) {
+    if (i > 0 && want[i-1] === 1 && bars[i].on != null) {
+      const entry = bars[i-1].close, exit = entry + bars[i].on;
+      const pnl = bars[i].on * pv - side(entry) - side(exit);
+      trades.push({side: 1, ei: i - 1, xi: i, entry, exit, pts: bars[i].on, pnl, why: '開盤賣出'});
+      realized += pnl;
+    }
+    eq[i] = realized;
+  }
+  return {trades, eq, pos: 0, entry: 0, ei: -1, cname, pv, overnight: true};
 }
 function btStats(trades, eq, from, to) {
   const t = trades.filter(x => x.ei >= from && x.ei < to);
@@ -552,14 +578,17 @@ function build() {
   let ST = null;
   if (IS_FUT()) {
     const sl = stratLines(bars, cfg.st);
-    ST = Object.assign(backtest(bars, sl.want, cfg.st, INTRADAY.includes(cfg.period)), sl);
-    if (cfg.st.on) {
+    if (STRATS[cfg.st.kind].daily && cfg.period !== 'D') ST = {unsupported: true};
+    else ST = Object.assign(STRATS[cfg.st.kind].daily ? backtestOvernight(bars, sl.want, cfg.st)
+                                                    : backtest(bars, sl.want, cfg.st, INTRADAY.includes(cfg.period)), sl);
+    if (cfg.st.on && !ST.unsupported) {
       const ln = ST.lines;
+      if (ln.ma) chart.addSeries(LC.LineSeries, line(Theme.css('--accent'), 2)).setData(toSeries(bars, ln.ma));
       if (ln.stop) chart.addSeries(LC.LineSeries, line(UP, 2, {lineType: LC.LineType.WithSteps}))
         .setData(bars.map((b, i) => ln.stop[i] == null ? {time: b.time} : {time: b.time, value: ln.stop[i], color: sl.want[i] === -1 ? DN : sl.want[i] === 1 ? UP : Theme.css('--text-dim')}));
       if (ln.hi) [ln.hi, ln.lo].forEach(a => chart.addSeries(LC.LineSeries, line(alpha(Theme.css('--text-mid'), .6), 1, {lineStyle: LC.LineStyle.Dashed, lineType: LC.LineType.WithSteps})).setData(toSeries(bars, a)));
       if (ln.fast) { chart.addSeries(LC.LineSeries, line('#f0b429', 1.5)).setData(toSeries(bars, ln.fast)); chart.addSeries(LC.LineSeries, line('#5b9bff', 1.5)).setData(toSeries(bars, ln.slow)); }
-      for (const t of ST.trades) {
+      for (const t of ST.overnight ? [] : ST.trades) {      // 隔夜持有幾乎每天都有交易，不逐筆標
         markers.push({time: bars[t.ei].time, position: t.side > 0 ? 'belowBar' : 'aboveBar', color: t.side > 0 ? UP : DN,
                       shape: t.side > 0 ? 'arrowUp' : 'arrowDown', text: t.side > 0 ? '多' : '空'});
         if (t.why === '收盤平倉' || cfg.st.side !== 'both' || !ST.trades.some(u => u.ei === t.xi))
@@ -640,7 +669,27 @@ function build() {
       chart.addSeries(LC.LineSeries, line(KDJ_C[1], 1.5, {priceFormat: {type: 'volume'}}), p).setData(toSeries(bars, v));
       if (m) chart.addSeries(LC.LineSeries, line(Theme.css('--text-mid'), 1, {lineStyle: LC.LineStyle.Dashed, priceFormat: {type: 'volume'}}), p).setData(toSeries(bars, m));
       addLegend(p, i => `<span class="n">OBV</span><span style="color:${KDJ_C[1]}">${fmt(v[i], 0)}</span>` + (m ? `<span>MA${P.obv.ma} ${fmt(m[i], 0)}</span>` : ''));
+    } else if (key === 'onid') {
+      // 隔夜（昨收→今開）與日盤內（今開→今收）分開累計：看漲跌是發生在晚上還是白天
+      if (bars.every(b => b.on === undefined)) { paneIdx--; continue; }   // 分 K 沒有隔夜拆解，不佔副圖
+      // 線：近 N 根的隔夜、日盤點數加總（看最近是晚上賺還是白天賺）；圖例另外給從頭累計的總數
+      const N = 20, rs = k => { let s = 0; return bars.map((b, i) => { s += b[k] || 0; if (i >= N) s -= bars[i - N][k] || 0; return i >= N - 1 ? s : null; }); };
+      const rOn = rs('on'), rId = rs('intra');
+      let a = 0, b2 = 0;
+      const cOn = bars.map(b => (a += b.on || 0)), cId = bars.map(b => (b2 += b.intra || 0));
+      const cOnColor = '#f0b429', cIdColor = '#5b9bff';
+      const ls = chart.addSeries(LC.LineSeries, line(cOnColor, 2, {lastValueVisible: true}), p);
+      ls.setData(toSeries(bars, rOn));
+      ls.createPriceLine({price: 0, color: Theme.css('--text-dim'), lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false});
+      chart.addSeries(LC.LineSeries, line(cIdColor, 2, {lastValueVisible: true}), p).setData(toSeries(bars, rId));
+      const sgn = v => v == null ? '-' : (v >= 0 ? '+' : '') + fmt(v, 0);
+      const unit = {D: '日', W: '週', M: '月'}[cfg.period] || '根';
+      addLegend(p, i => `<span class="n">近 ${N} ${unit}點數</span><span style="color:${cOnColor}">隔夜 ${sgn(rOn[i])}</span>` +
+        `<span style="color:${cIdColor}">日盤內 ${sgn(rId[i])}</span>` +
+        `<span>本根 隔夜 <b class="${bars[i].on >= 0 ? 'up' : 'dn'}">${sgn(bars[i].on)}</b> / 日盤 <b class="${bars[i].intra >= 0 ? 'up' : 'dn'}">${sgn(bars[i].intra)}</b></span>` +
+        `<span style="color:var(--text-dim)">${esc(bars[0].day.slice(0, 4))} 起累計 隔夜 ${sgn(cOn[i])} / 日盤 ${sgn(cId[i])}</span>`);
     } else if (key === 'eq') {
+      if (ST.unsupported) { paneIdx--; continue; }
       // 策略權益（元，含成本）vs 同一段期間一直抱一口多單
       // 圖表的 localization.priceFormatter 會蓋掉各序列的格式，所以直接以「萬」為單位畫
       const pv = ST.pv, base = bars[0].open, hold = bars.map(b => (b.close - base) * pv), w = a => a.map(v => v == null ? null : v / 1e4);
@@ -718,6 +767,10 @@ function renderBacktest(R, bars) {
   box.classList.toggle('show', !!R);
   if (!R) { box.innerHTML = ''; return; }
   const S = cfg.st, def = STRATS[S.kind], n = bars.length, P = S.p[S.kind], intraday = INTRADAY.includes(cfg.period);
+  if (R.unsupported) {
+    box.innerHTML = `<div class="bt-note" style="font-size:.82rem">「${def.name}」是收盤買、隔天開盤賣，只能在<b>日 K</b> 回測。請切到「日」週期，或改選其他策略。</div>`;
+    return;
+  }
   const dt = i => { const t = bars[i].time; return typeof t === 'number' ? new Date(t * 1000).toISOString().slice(5, 16).replace('T', ' ') : t; };
   const i = n - 1, c = bars[i].close, ln = R.lines;
   // 目前訊號與下一步
@@ -728,13 +781,18 @@ function renderBacktest(R, bars) {
     sig = `${R.pos > 0 ? '▲ 持有多單' : '▼ 持有空單'} <small>${dt(R.ei)} 進場 ${fmt(R.entry, 0)}・浮動 ${R.pos * (c - R.entry) >= 0 ? '+' : ''}${fmt(R.pos * (c - R.entry), 0)} 點（${money(fl)}）</small>`;
   } else sig = '◆ 空手觀望';
   const want = R.want[i];
+  if (R.overnight) {
+    cls = want === 1 ? 'up' : '';
+    sig = want === 1 ? `▲ 今天收盤前買進 1 口${R.cname}，明天開盤賣出` : '◆ 今天不持有過夜';
+    next = P.ma ? `收盤 ${fmt(c, 0)} ${c > ln.ma[i] ? '高於' : '低於'} MA${P.ma} ${fmt(ln.ma[i], 0)}（收盤在均線之上才持有）` : '不過濾：每個交易日都持有過夜';
+  }
   if (S.kind === 'st' && ln.stop[i] != null)
     next = want === 1 ? `收盤跌破 <b>${fmt(ln.stop[i], 0)}</b> → ${S.side === 'long' ? '出場' : '反手做空'}` : want === -1 ? `收盤站上 <b>${fmt(ln.stop[i], 0)}</b> → ${S.side === 'short' ? '回補' : '反手做多'}` : `收盤站上 <b>${fmt(ln.stop[i], 0)}</b> → 做多`;
   else if (S.kind === 'dc' && ln.hi[i] != null)
     next = want === 1 ? `收盤跌破 <b>${fmt(ln.stop[i], 0)}</b> → 出場` : want === -1 ? `收盤站上 <b>${fmt(ln.stop[i], 0)}</b> → 回補` :
       `收盤突破 <b>${fmt(ln.hi[i], 0)}</b> → 做多・跌破 <b>${fmt(ln.lo[i], 0)}</b> → 做空`;
   else if (S.kind === 'ma') next = `MA${P.f} ${fmt(ln.fast[i], 0)} / MA${P.s} ${fmt(ln.slow[i], 0)}：快線穿越慢線就換方向`;
-  if (want !== R.pos && !intraday) next = `<b>本根收盤後訊號：${want > 0 ? '做多' : want < 0 ? '做空' : '平倉'}</b>，下一根開盤執行・` + next;
+  if (!R.overnight && want !== R.pos && !intraday) next = `<b>本根收盤後訊號：${want > 0 ? '做多' : want < 0 ? '做空' : '平倉'}</b>，下一根開盤執行・` + next;
 
   const all = btStats(R.trades, R.eq, 0, n), half = Math.floor(n / 2);
   const h1 = btStats(R.trades, R.eq, 0, half), h2 = btStats(R.trades, R.eq, half, n);
@@ -743,7 +801,7 @@ function renderBacktest(R, bars) {
   const dd = k => intraday ? dt(k).slice(0, 5) : dt(k);
   const row = (l, s, a, b) => s ? `<tr><td>${l}<br><span style="color:var(--text-dim)">${dd(a)} ~ ${dd(b)}</span></td><td>${s.n}</td><td>${fmt(s.win, 0)}%</td><td>${s.pf === Infinity ? '∞' : fmt(s.pf)}</td><td class="${s.net >= 0 ? 'up' : 'dn'}">${money(s.net)}</td><td class="dn">${money(s.mdd)}</td></tr>` : `<tr><td>${l}</td><td colspan="5" style="text-align:center">沒有交易</td></tr>`;
   const recent = R.trades.slice(-10).reverse().map(t => `<tr><td>${dt(t.ei)}</td><td class="${t.side > 0 ? 'up' : 'dn'}">${t.side > 0 ? '多' : '空'}</td><td>${fmt(t.entry, 0)}</td><td>${fmt(t.exit, 0)}</td><td class="${t.pts >= 0 ? 'up' : 'dn'}">${t.pts >= 0 ? '+' : ''}${fmt(t.pts, 0)}</td><td class="${t.pnl >= 0 ? 'up' : 'dn'}">${money(t.pnl)}</td></tr>`).join('');
-  const params = def.p.map(([k, l]) => `<label class="pf" style="margin:0">${l}<input type="number" step="any" min="1" data-sp="${k}" value="${P[k]}"></label>`).join('');
+  const params = def.p.map(([k, l]) => `<label class="pf" style="margin:0">${l}<input type="number" step="any" data-sp="${k}" value="${P[k]}" min="${S.kind === 'on' ? 0 : 1}"></label>`).join('');
   box.innerHTML = `
     <div class="bt-top">
       <span class="bt-sig ${cls}">${sig}</span><span style="font-size:.8rem">${next}</span>
@@ -768,13 +826,13 @@ function renderBacktest(R, bars) {
         ${row('前半段', h1, 0, half - 1)}${row('後半段', h2, half, n - 1)}</table></div>
       <div><table><tr><th>最近交易</th><th>方向</th><th>進場</th><th>出場</th><th>點數</th><th>損益</th></tr>${recent}</table></div>
     </div>` : '<div class="bt-note">這段資料內沒有任何交易。</div>'}
-    <div class="bt-note">回測規則：收盤出訊號、下一根開盤成交${intraday ? '，分 K 一律當沖（每個時段最後一根收盤平倉）' : ''}；成本含手續費、期交稅（十萬分之二）與每邊 ${S.slip} 點滑價。
+    <div class="bt-note">回測規則：${R.overnight ? '日盤收盤價買進、隔天日盤開盤價賣出（損益用同一契約的隔夜點數，換月不影響），收盤與開盤都是集合競價，實際滑價可能比設定大' : '收盤出訊號、下一根開盤成交'}${intraday ? '，分 K 一律當沖（每個時段最後一根收盤平倉）' : ''}；成本含手續費、期交稅（十萬分之二）與每邊 ${S.slip} 點滑價。
       ${intraday ? '分 K 歷史只有最近幾十個交易日，樣本少，結果參考就好。' : '日 K 已做換月調整。'}
       前後半段都賺、獲利因子都在 1 以上，才比較像真的有優勢而不是運氣。過去績效不代表未來，保證金交易可能虧損超過本金。</div>`;
 }
 document.getElementById('bt').addEventListener('change', e => {
   const x = e.target, S = cfg.st;
-  if (x.dataset.sp) { const v = +x.value; if (v > 0) S.p[S.kind][x.dataset.sp] = v; }
+  if (x.dataset.sp) { const v = +x.value; if (v > 0 || (v === 0 && S.kind === 'on')) S.p[S.kind][x.dataset.sp] = v; }
   else if (x.dataset.sc === 'contract') S.contract = x.value;
   else if (x.dataset.sc === 'slip') S.slip = Math.max(0, +x.value || 0);
   else return;
@@ -952,7 +1010,7 @@ function renderTools() {
     const S = cfg.st, seg = (k, opts) => `<span class="seg">${opts.map(([v, l, t]) => `<button data-st="${k}" data-v="${v}"${t ? ` title="${t}"` : ''} class="${String(S[k]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</span>`;
     $('#stratGrp').innerHTML = `<b>策略</b><span class="tg${S.on ? ' on' : ''}" data-st="on" data-v="toggle" title="在圖上標示策略的買賣點與停損線">買賣點</span>` +
       seg('kind', Object.entries(STRATS).map(([k, x]) => [k, x.name, x.tip])) +
-      seg('side', [['both', '多空'], ['long', '只做多'], ['short', '只做空']]) +
+      (S.kind === 'on' ? '' : seg('side', [['both', '多空'], ['long', '只做多'], ['short', '只做空']])) +
       `<b style="margin-left:8px">時段</b>` + seg('sess', [['day', '日盤', '只用日盤 08:45–13:45'], ['all', '全盤', '日盤 + 夜盤 15:00–05:00']]);
   }
   const mn = cfg.p.maType === 'EMA' ? 'EMA' : 'MA';

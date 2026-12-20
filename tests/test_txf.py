@@ -45,8 +45,11 @@ def test_continuous_back_adjusts_on_roll(tx):
     assert [x['month'] for x in b] == ['202601', '202602']
     assert b[1]['close'] == 118 and b[0]['close'] == 105 + 12           # 換月當天價差 118 - 106
     assert b[1]['close'] - b[0]['close'] == 1                           # 報酬跟新契約一致
+    assert b[0]['on'] is None and b[0]['intra'] == 5
+    assert b[1]['on'] == 116 - 115 and b[1]['intra'] == 2                # 隔夜用同一契約（202602）前一天收盤
     a = tx.continuous_daily('all')
     assert a[1]['open'] == 114 and a[1]['high'] == 125 and a[1]['volume'] == 1200
+    assert a[1]['on'] == 1 and a[1]['intra'] == 2                        # 全盤的開盤是夜盤，但拆解仍以日盤為準
 
 
 def test_resample_minutes_keeps_sessions_apart():
