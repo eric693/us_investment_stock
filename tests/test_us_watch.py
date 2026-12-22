@@ -101,13 +101,13 @@ def test_gates(w):
     fa = {'rec': 'buy', 'buy_below': 110, 'conf': 'mid'}
     res = lambda f=fa, s=None, **k: w.gates(dict(r, **k), f, s)
     g = res()
-    assert g['result'] == 'buy' and g['stop'] == 90 and g['per10k'] == 10
+    assert g['result'] == 'buy' and g['stop'] == 90 == g['sell']['sl'] and g['per10k'] == 10
     assert (g['lo'], g['hi']) == (95, 105)                                               # 均線～均線+2ATR，且不高於買進價
     assert res(dict(fa, buy_below=101))['hi'] == 101
     assert res(price=108)['result'] == 'wait' and '105.00' in res(price=108)['next']     # 不追高
     assert res(dict(fa, buy_below=70))['lo'] is None and '目前沒有' in res(dict(fa, buy_below=70))['zone_note']
     below = res(price=85)
-    assert below['lo'] == 95 and below['ref'] == 95 and below['stop'] == 85              # 還沒站上，以下限試算
+    assert below['lo'] == 95 and below['ref'] == 95 and below['stop'] == 90              # 還沒站上，以下限試算
     assert res(days_to_earnings=3, earnings='2026-12-25')['result'] == 'wait'            # 財報前不買
     assert res(ma200=120)['result'] == 'wait' and '200 日均線 120' in res(ma200=120)['next']
     assert res(dict(fa, buy_below=70))['result'] == 'wait' and '70.00' in res(dict(fa, buy_below=70))['next']
@@ -161,3 +161,61 @@ def test_crypto_missing_day_is_filled_from_hourly(w, monkeypatch):
     monkeypatch.setattr(w.yf, 'Ticker', T)
     out = w._fill_crypto(df, 'BTC-USD')
     assert len(out) == 13 and out.loc['2026-12-21', 'Close'] == 47 and out.loc['2026-12-20', 'Close'] == 100
+
+
+def test_sync_big_filters(w, monkeypatch):
+    q = lambda s, name=None, cap=3e11, ccy='USD': {'symbol': s, 'longName': name or s, 'marketCap': cap, 'financialCurrency': ccy}
+    qs = [q('GOOGL', 'Alphabet'), q('GOOG', 'Alphabet'), q('TSM', ccy='TWD'), q('JPM-PC', cap=None), q('BRK-A', 'Berkshire'), q('BRK-B', 'Berkshire')]
+    letters = [q('X' + chr(65 + i)) for i in range(20)]
+    monkeypatch.setattr(w.yf, 'screen', lambda *a, **k: {'quotes': qs + letters})
+    assert w.sync_big()
+    assert {'GOOGL', 'BRK-B'} <= set(w._big()) and not {'GOOG', 'TSM', 'JPM-PC', 'BRK-A'} & set(w._big())
+    monkeypatch.setattr(w.yf, 'screen', lambda *a, **k: {'quotes': qs})
+    assert not w.sync_big() and len(w._big()) == 22                              # 回傳太少時不清掉舊名單
+
+
+def test_big_picks(client, w, monkeypatch):
+    c = {'date': '2026-12-21', 'price': 100, 'ma50': 95, 'ma200': 80, 'atr': 5, 'rsi': 55, 'bars': 300}
+    names = {'OK1': {}, 'LOW': {}, 'NEAR': {'price': 94}, 'BAD': {}}
+    with w._db() as con:
+        con.executemany('INSERT INTO big VALUES(?,?,?)', [(n, 3e11, 1) for n in names])
+    for n, ch in names.items():
+        w._save('snap', n, {'price': ch.get('price', 100), 'chg': 0, 'rsi': 55, 'vol': .3, 'closed': dict(c, **ch)})
+        w._save('fund', n, {'name': n, 'type': 'EQUITY', 'sector': 'Tech', 'rev1': -.1 if n == 'BAD' else .1,
+                            'fa': {'rec': 'buy', 'fair': 130, 'buy_below': 110, 'conf': 'low' if n == 'LOW' else 'mid'}})
+    ok, near, n, day = w.big_picks()
+    assert [r['code'] for r in ok] == ['OK1'] and [r['code'] for r in near] == ['NEAR'] and n == 4 and day == '2026-12-21'
+    login(client, 'amy', 'user12345')
+    d = client.get('/api/us/big').get_json()
+    assert d['rows'][0]['mine'] is False and d['rows'][0]['stop'] == 90
+
+
+def test_sell_prices(w):
+    r = {'code': 'A', 'type': 'EQUITY', 'price': 100, 'ma20': 98, 'ma50': 95, 'ma200': 80, 'rev1': .05, 'bars': 300, 'rsi': 60, 'atr': 5,
+         'low20': 60, 'target': 150, 'analysts': 10}
+    fa = {'rec': 'buy', 'buy_below': 110, 'fair': 130, 'conf': 'mid'}
+    s = lambda f=fa, **k: w.gates(dict(r, **k), f)['sell']
+    assert (s()['tp'], s()['sl'], s()['state']) == (130, 90, 'hold')
+    assert s(dict(fa, conf='low'))['tp'] == 150                      # 合理價不可信時改用目標價
+    assert s(price=135)['state'] == 'take'
+    assert s(price=90)['sl'] == 75                                   # 只剩 200 日均線支撐
+    assert s(price=70)['state'] == 'hold' and s(price=70)['sl'] == 60 and s(price=55)['state'] == 'cut'
+    weak = s(price=70, rev1=-.1)
+    assert weak['state'] == 'weak' and weak['tp'] == 80              # 前景差又跌破均線：反彈就減碼
+    half = s(price=85, ma50=82, ma20=88, ma200=95, rev1=-.1)
+    assert half['state'] == 'weak' and half['tp'] == 88 and half['sl'] == 77
+    assert s(None, type='ETF', target=None, price=85, ma50=82, ma200=95)['state'] == 'hold'
+    assert s(ma200=None)['state'] == 'na'
+    etf = s(None, type='ETF', target=None)
+    assert etf['tp'] is None and etf['sl'] == 90
+
+
+def test_old_plan_table_is_migrated(w, tmp_path, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(w, 'DB_PATH', str(tmp_path / 'old.db'))
+    with sqlite3.connect(w.DB_PATH) as con:
+        con.execute('CREATE TABLE plan(date TEXT, code TEXT, close REAL, lo REAL, hi REAL, result TEXT, PRIMARY KEY(date, code))')
+        con.execute("INSERT INTO plan VALUES('d', 'A', 1, 1, 1, 'buy')")
+    w.init_db(); w.init_db()
+    with w._db() as con:
+        assert con.execute('SELECT close, tp, sell FROM plan').fetchall() == [(1, None, None)]
