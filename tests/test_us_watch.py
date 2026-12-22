@@ -169,9 +169,14 @@ def test_sync_big_filters(w, monkeypatch):
     letters = [q('X' + chr(65 + i)) for i in range(20)]
     monkeypatch.setattr(w.yf, 'screen', lambda *a, **k: {'quotes': qs + letters})
     assert w.sync_big()
-    assert {'GOOGL', 'BRK-B'} <= set(w._big()) and not {'GOOG', 'TSM', 'JPM-PC', 'BRK-A'} & set(w._big())
+    assert {'GOOGL', 'BRK-B', 'TSM'} <= set(w._big()) and not {'GOOG', 'JPM-PC', 'BRK-A'} & set(w._big())
+    many = [q(chr(65 + i) + chr(65 + j), cap=1e11 + i * 26 + j) for i in range(5) for j in range(26)]
+    monkeypatch.setattr(w.yf, 'screen', lambda *a, **k: {'quotes': many})
+    assert w.sync_big() and len(w._big()) == 100 and 'EZ' in w._big() and 'AA' not in w._big()      # 只留最大的 100 家
+    monkeypatch.setattr(w.yf, 'screen', lambda *a, **k: {'quotes': qs + letters})
+    w.sync_big()
     monkeypatch.setattr(w.yf, 'screen', lambda *a, **k: {'quotes': qs})
-    assert not w.sync_big() and len(w._big()) == 22                              # 回傳太少時不清掉舊名單
+    assert not w.sync_big() and len(w._big()) == 23                              # 回傳太少時不清掉舊名單
 
 
 def test_big_picks(client, w, monkeypatch):

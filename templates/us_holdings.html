@@ -194,7 +194,7 @@ input[type=text], input[type=number] { height: 36px; padding: 0 12px; border: 1p
         : '<p style="font-size:.88rem;margin:4px 0 10px">今天沒有大廠三關全過，先不用急著買。</p>')
       + (d.crowded ? `<p class="hint" style="margin-top:10px">注意：${d.rows.length} 檔裡有 ${d.crowded.n} 檔是${esc(zh(d.crowded.sector))}股，容易一起漲跌，不要全部買。</p>` : '')
       + (d.near.length ? `<p class="hint" style="margin-top:10px">快要符合：${d.near.map(r => `<b>${esc(r.code)}</b> ${esc(r.next)}`).join('；')}</p>` : '')
-      + `<p class="hint" style="margin-top:10px">從市值 2,000 億美元以上、財報以美元計價的公司裡，挑出三關全過、且合理價信心不是「低」的，依合理價空間排序${d.more > 0 ? `，另有 ${d.more} 檔未列出` : ''}。台積電、ASML 等外幣財報公司不列入，因為合理價沒有換匯。這是規則篩選的結果，沒有回測過，不保證賺錢。</p>`;
+      + `<p class="hint" style="margin-top:10px">從在美國掛牌、市值最大的 100 家公司裡，挑出三關全過、且合理價信心不是「低」的，依合理價空間排序${d.more > 0 ? `，另有 ${d.more} 檔未列出` : ''}。外國公司的財報已換算成美元。這是規則篩選的結果，不保證賺錢。趨勢關加停損用 2005～2026 年股價回測過：年化約 6.5%，輸給 SPY 的 11%，但最大跌幅 19%，比 SPY 的 55% 小；價格和前景兩關沒有歷史預估資料，無法回測。</p>`;
   }
   $('#big').addEventListener('click', async e => { const b = e.target.closest('[data-add]'); if (!b) return; b.disabled = true; await api({action: 'add', code: b.dataset.add}); loadBig(); });
   $('#list').addEventListener('click', e => {

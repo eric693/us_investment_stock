@@ -5,12 +5,13 @@
   它描述現況，沒有經過回測，不是買賣建議。
 - 事件（穿越均線、異常漲跌、一年新高新低、財報將至…）只用「已收盤」的日 K 判斷，避免盤中反覆觸發；
   寫進 events 表累積成時間軸，使用者可選擇推播。
-- 三關（價格、前景、趨勢）回答「現在能不能買」：三關都過才是「可考慮」，見 gates()。一樣沒有回測過。
+- 三關（價格、前景、趨勢）回答「現在能不能買」：三關都過才是「可考慮」，見 gates()。
+  只有趨勢關加停損用股價回測過（現有 S&P 500＋Nasdaq-100 成分股，2005～2026）：年化約 6.5%、最大跌幅 19%，SPY 是 11%、55%。
+  價格和前景兩關沒有歷史預估資料，無法回測。
 - 適合買進價：下限是 50／200 日均線較高者（跌破代表趨勢轉弱），上限是財報買進價、且不超過下限加 2 倍 ATR（不追高）。
   只用已收盤的日 K 計算，所以盤中不會跳動；每天存一筆到 plan 表，看得到歷史變化。
 - 適合賣出價：見 sell()。停利是合理價與分析師目標價較低者；停損是支撐均線減 1 倍 ATR，買進試算用的也是同一個停損。
-- 大廠推薦：市值 2,000 億美元以上的公司每天收盤後跑同一套三關，全部過關、且合理價信心不是「低」的才列出，見 big_picks()。
-  財報不是美元計價的 ADR（台積電、ASML…）不列入：財報分析沒有換匯，算出的合理價不能用。
+- 大廠推薦：在美國掛牌、市值最大的 100 家公司（含台積電等 ADR）每天收盤後跑同一套三關，全部過關、且合理價信心不是「低」的才列出，見 big_picks()。
 股數與成本可以不填；填了才計算市值、損益與權重。
 """
 import os
@@ -40,7 +41,7 @@ DB_PATH = os.path.join(BASE_DIR, 'us_watch.db')
 LOCK_FILE = os.path.join(BASE_DIR, '.us_watch.lock')
 KEY = 'us_watch'                  # {'items': [{'code', 'shares', 'cost'}], 'notify': bool}
 MAX_ITEMS = 60
-FUND_TTL = 20 * 3600
+FUND_TTL = 12 * 3600       # 每天美股收盤後那次更新一定會重抓
 CRYPTO = {'BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'BNB'}       # 直接輸入 BTC 時當成比特幣
 _CODE = re.compile(r'^[A-Z0-9]{1,8}([.\-][A-Z]{1,3})?$')
 
@@ -323,11 +324,10 @@ def fetch_fund(code):
                   'short_pct': _f(i.get('shortPercentOfFloat')), 'fcf': _f(i.get('freeCashflow'), 0),
                   'rev1': _f(quant._revision(quant._guard(lambda: tk.eps_trend), '+1y')),
                   'earnings': str(dates[0]) if dates else None})
-        if code not in _scan_ratings({code}):                   # 每晚掃描沒有的股票，這裡自己算一次
-            res = quant._guard(lambda: financials.analyze(code)[0])
-            if res:
-                fv = res.get('fair') or {}
-                f['fa'] = {'rec': res['rec']['level'], 'fair': fv.get('value'), 'buy_below': fv.get('buy_below'), 'conf': fv.get('confidence')}
+        res = quant._guard(lambda: financials.analyze(code)[0])
+        if res:
+            fv = res.get('fair') or {}
+            f['fa'] = {'rec': res['rec']['level'], 'fair': fv.get('value'), 'buy_below': fv.get('buy_below'), 'conf': fv.get('confidence')}
     return f
 
 
@@ -407,7 +407,15 @@ def decide(code, f, t, scan, live=True):
         r.update(price=t['price'], rsi=t['rsi'])
     if r['earnings']:
         r['days_to_earnings'] = (pd.Timestamp(r['earnings']) - pd.Timestamp.now(tz='America/New_York').tz_localize(None).normalize()).days
-    return gates(r, scan.get(code) or f.get('fa'), scan.get(SIBLING.get(code)))
+    return gates(r, scan.get(code), scan.get(SIBLING.get(code)))
+
+
+def _ratings(codes):
+    """財報建議：自己每天算的優先，沒有才用每晚掃描的；連同公司另一股別一起查。"""
+    codes = _with_sibling(codes)
+    out = _scan_ratings(codes)
+    out.update({c: f['fa'] for c, (_, f) in _load('fund', codes).items() if f.get('fa')})
+    return out
 
 
 def _with_sibling(codes):
@@ -417,7 +425,7 @@ def _with_sibling(codes):
 def _save_plan(codes):
     """把最近一個收盤日的買進價存起來；財報掃描較晚完成，同一天會重算覆蓋。"""
     codes = set(codes)
-    snaps, funds, scan = _load('snap', codes), _load('fund', codes), _scan_ratings(_with_sibling(codes))
+    snaps, funds, scan = _load('snap', codes), _load('fund', codes), _ratings(codes)
     with _db() as con:
         for code, (_, t) in snaps.items():
             c = t.get('closed')
@@ -433,23 +441,24 @@ def _market_open(now=None):
 
 
 # ── 大廠推薦 ──────────────────────────────────────────────────────────
-BIG_CAP = 2e11
+BIG_CAP, BIG_N = 5e10, 100          # 先抓市值 500 億以上，再取最大的 100 家
 BIG_TOP = 10
 _COMMON = re.compile(r'^[A-Z]{1,5}(-[AB])?$')          # 排除特別股（JPM-PC、BAC-PK…）
 
 
 def sync_big():
-    """市值門檻以上、財報以美元計價的普通股；每天更新一次。抓不到就沿用舊名單。"""
+    """市值最大的 100 家（普通股與 ADR）；每天更新一次。抓不到就沿用舊名單。"""
     from yfinance import EquityQuery as Q
     q = Q('and', [Q('eq', ['region', 'us']), Q('gt', ['intradaymarketcap', BIG_CAP]), Q('is-in', ['exchange', 'NMS', 'NYQ'])])
     res = quant._guard(lambda: yf.screen(q, sortField='intradaymarketcap', sortAsc=False, size=250))
     rows, seen = [], set()
     for x in (res or {}).get('quotes', []):
         name = x.get('longName') or x.get('shortName')
-        if not x.get('marketCap') or x.get('financialCurrency') != 'USD' or not _COMMON.match(x['symbol']) or name in seen or x['symbol'] == 'BRK-A':
+        if not x.get('marketCap') or not _COMMON.match(x['symbol']) or name in seen or x['symbol'] == 'BRK-A':
             continue
         seen.add(name)                                   # 同公司多種股別只留市值大的
         rows.append((x['symbol'], x['marketCap'], time.time()))
+    rows = sorted(rows, key=lambda r: -r[1])[:BIG_N]
     if len(rows) < 20:
         return False
     with _db() as con:
@@ -488,7 +497,7 @@ def big_picks():
     """(推薦, 只差趨勢且距離 3% 內的, 檢查檔數, 資料日期)。依合理價空間排序，不混入主觀判斷。"""
     caps = _big()
     codes = set(caps)
-    snaps, funds, scan = _load('snap', codes), _load('fund', codes), _scan_ratings(_with_sibling(codes))
+    snaps, funds, scan = _load('snap', codes), _load('fund', codes), _ratings(codes)
     ok, near, n, day = [], [], 0, None
     for c in codes:
         t, f = snaps.get(c, (0, None))[1], funds.get(c, (0, None))[1]
@@ -496,7 +505,7 @@ def big_picks():
             continue
         n += 1
         day = max(day or '', t['closed']['date'])
-        fa = scan.get(c) or f.get('fa') or {}
+        fa = scan.get(c) or {}
         g = decide(c, f, t, scan)
         if fa.get('conf') not in ('mid', 'high') or not g.get('lo'):
             continue
@@ -620,7 +629,7 @@ def view(user):
         print(f'[us_watch] ranking: {e}')
         rank = {}
     sa = userdata.get(user, quant.MINE_KEY, {})
-    scan = _scan_ratings(_with_sibling(codes))
+    scan = _ratings(codes)
     plans = {}
     if codes:
         with _db() as con:

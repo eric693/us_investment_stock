@@ -215,7 +215,7 @@
         <div>
           <div class="co"><h2>${esc(d.name)}</h2><span class="code">${esc(d.code)}</span><span class="tag2">${d.market === 'tw' ? '台股' : '美股'}</span>
             ${d.sector ? `<span class="tag2">${esc(d.sector)}</span>` : ''}${d.financial ? '<span class="tag2">金融股估值法</span>' : ''}</div>
-          <div class="pxrow"><b>${num(d.price)}</b><span>${esc(d.currency)}・市值 ${big(d.mcap)}・最新財報 ${esc(d.latest_q || '—')}</span></div>
+          <div class="pxrow"><b>${num(d.price)}</b><span>${esc(d.currency)}・市值 ${big(d.mcap)}・最新財報 ${esc(d.latest_q || '—')}${d.fx ? `・財報原為 ${esc(d.fx.from)}，已用 1 ${esc(d.fx.to)} = ${num(1 / d.fx.rate)} ${esc(d.fx.from)} 換算` : ''}</span></div>
           <div class="verdict-row"><div class="rec ${r.level}">${esc(r.label)}</div>${ring(d.score)}
             <div class="hint">公司品質 <b style="color:${scColor(d.quality)}">${d.quality ?? '—'}</b>　估值吸引力 <b style="color:${scColor(d.value_score)}">${d.value_score ?? '—'}</b></div></div>
           <p class="why">${esc(r.why)}</p>

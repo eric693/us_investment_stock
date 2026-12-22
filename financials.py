@@ -95,6 +95,58 @@ class CachedTicker:
         os.replace(tmp, self.path)
 
 
+# ── 換匯與股數 ────────────────────────────────────────────────────────
+# 在美國掛牌的外國公司：股價是美元，財報是本國貨幣，1 張 ADR 又可能代表好幾股（台積電 1:5）。
+# 估值前把金額都換成股價的幣別、每股數字都換成「每 1 張掛牌股票」。台股不處理（證交所財報本來就是台幣）。
+_fx_mem = {}
+_MINOR = {'GBp': ('GBP', 0.01), 'ILA': ('ILS', 0.01), 'ZAc': ('ZAR', 0.01)}      # 便士等輔幣
+
+
+def _usd_value(cur):
+    """1 單位貨幣值多少美元；抓不到且沒有舊值時回傳 None。"""
+    cur, unit = _MINOR.get(cur, (cur, 1.0))
+    if cur == 'USD':
+        return unit
+    hit = _fx_mem.get(cur)
+    if not hit or time.time() - hit[0] > 6 * 3600:
+        try:
+            h = yf.Ticker(f'{cur}=X').history(period='5d')['Close'].dropna()
+            hit = _fx_mem[cur] = (time.time(), 1 / float(h.iloc[-1]))
+        except Exception as e:
+            print(f'[financials] fx {cur}: {e}')
+    return hit[1] * unit if hit else None
+
+
+def _fx(src, dst):
+    if not src or not dst or src == dst:
+        return 1.0
+    a, b = _usd_value(src), _usd_value(dst)
+    return a / b if a and b else None
+
+
+def _adr_ratio(ordinary, listed):
+    """1 張掛牌股票代表幾股普通股：5、2、0.1…；和 1 差不多（庫藏股、時間差）就當成 1。"""
+    if not ordinary or not listed:
+        return 1.0
+    r = ordinary / listed
+    n = round(r) if r >= 1 else round(1 / r)
+    near = abs((r if r >= 1 else 1 / r) / n - 1) < 0.08
+    return (float(n) if r >= 1 else 1 / n) if near and n > 1 else 1.0
+
+
+def _convert(df, rate, ratio):
+    """財報金額 × 匯率；EPS 再 × 換股比例；股數與稅率不動。"""
+    if df is None or df.empty or (rate == 1 and ratio == 1):
+        return df
+    d = df.apply(pd.to_numeric, errors='coerce').astype(float)
+    names = d.index.astype(str)
+    eps = names.str.contains('EPS')
+    fixed = names.str.contains('Share Issued|Shares Number|Average Shares|Tax Rate')
+    d.loc[~fixed] = d.loc[~fixed] * rate
+    d.loc[eps] = d.loc[eps] * ratio
+    return d
+
+
 # ── 讀財報 ────────────────────────────────────────────────────────────
 def _row(df, *names):
     """財報欄位名稱在不同公司會不一樣，依序找第一個有的；回傳由舊到新排序的 Series。"""
@@ -189,8 +241,9 @@ def _us_sector(sector, code):
             ct = CachedTicker(c)
             i = ct.info
             ct.save()
-            return (i.get('marketCap') or 0, i.get('trailingPE'), i.get('forwardPE'), i.get('priceToBook'),
-                    i.get('enterpriseToEbitda'), i.get('priceToSalesTrailing12Months'))
+            same = i.get('financialCurrency') in (None, i.get('currency'))      # 幣別不同時 Yahoo 的這幾個倍數是錯的
+            return (i.get('marketCap') or 0, i.get('trailingPE'), i.get('forwardPE'), i.get('priceToBook') if same else None,
+                    i.get('enterpriseToEbitda') if same else None, i.get('priceToSalesTrailing12Months') if same else None)
         except Exception:
             return None
     with ThreadPoolExecutor(8) as ex:
@@ -257,6 +310,17 @@ def _analyze(t, ticker, market, tw_name, tw_ind, price):
     sector = info.get('sector') or ''
     financial = sector == 'Financial Services' or '金融' in (tw_ind or '')
     cur = info.get('financialCurrency') or info.get('currency') or ''
+    listed = info.get('impliedSharesOutstanding') or info.get('sharesOutstanding')
+    fx = None
+    if market == 'us':
+        rate = _fx(info.get('financialCurrency'), info.get('currency'))
+        if rate is None:
+            return None, f'財報以 {cur} 編製，暫時抓不到匯率，請稍後再試'
+        names = ('Ordinary Shares Number', 'Share Issued')
+        ratio = _adr_ratio(_last(_row(Q_bs, *names)) or _last(_row(A_bs, *names)), listed)
+        A_is, Q_is, A_bs, Q_bs, A_cf, Q_cf = (_convert(d, rate, ratio) for d in (A_is, Q_is, A_bs, Q_bs, A_cf, Q_cf))
+        if rate != 1:
+            fx = {'from': cur, 'to': info.get('currency'), 'rate': rate}
 
     # 年度與季度序列
     rev_a, rev_q = _row(A_is, 'Total Revenue', 'Operating Revenue'), _row(Q_is, 'Total Revenue', 'Operating Revenue')
@@ -285,7 +349,8 @@ def _analyze(t, ticker, market, tw_name, tw_ind, price):
     ltd_a = _row(A_bs, 'Long Term Debt', 'Long Term Debt And Capital Lease Obligation')
     shares_a = _row(A_bs, 'Ordinary Shares Number', 'Share Issued')
 
-    shares = info.get('sharesOutstanding') or _last(shares_a)
+    # 用整家公司換算的股數：sharesOutstanding 只有單一股別（GOOGL、META、V…），會把每股價值高估
+    shares = listed or _last(shares_a)
     mcap = info.get('marketCap') or (price * shares if shares else None)
     rev_ttm, ni_ttm = _ttm(rev_q) or _last(rev_a), _ttm(ni_q) or _last(ni_a)
     op_ttm, gp_ttm = _ttm(op_q) or _last(op_a), _ttm(gp_q) or _last(gp_a)
@@ -299,19 +364,24 @@ def _analyze(t, ticker, market, tw_name, tw_ind, price):
 
     # 分析師預估
     # 「未來 12 個月」EPS：依目前會計年度已過的比例，把今年度與下年度預估加權（研究報告常用的 NTM）
-    fwd_eps, fwd_growth, n_est, eps_rev, this_year_growth = info.get('forwardEps'), None, 0, None, None
+    fwd_eps, fwd_growth, n_est, eps_rev, this_year_growth, rebound = info.get('forwardEps'), None, 0, None, None, None
     try:
         ee = t.earnings_estimate
         if ee is not None and not ee.empty and '+1y' in ee.index and '0y' in ee.index:
             fye = info.get('lastFiscalYearEnd')
             frac = min(max((time.time() - fye) / (365.25 * 86400), 0), 1) if fye else 0.5
-            e0, e1 = float(ee.loc['0y', 'avg']), float(ee.loc['+1y', 'avg'])
+            # 預估可能是美元、也可能是財報幣別（ASML、NVO…），看它自己標的幣別
+            er = _fx(ee['currency'].iloc[0], info.get('currency')) if market == 'us' and 'currency' in ee else 1.0
+            e0, e1 = (float(ee.loc[k, 'avg']) * (er if er else np.nan) for k in ('0y', '+1y'))
             g0, g1 = ee.loc['0y', 'growth'], ee.loc['+1y', 'growth']
             if e0 and e1 and not np.isnan(e0) and not np.isnan(e1):
                 fwd_eps = (1 - frac) * e0 + frac * e1
             n_est = int(ee.loc['+1y', 'numberOfAnalysts'] or 0)
             gs = [(w, float(g)) for w, g in ((1 - frac, g0), (frac, g1)) if g is not None and not np.isnan(g)]
             fwd_growth = sum(w * g for w, g in gs) / sum(w for w, _ in gs) if gs else None
+            # 今年獲利翻倍以上多半是去年基期太低（SONY +534%），不能當成往後幾年的成長率，估值改用明年的
+            if len(gs) == 2 and gs[0][1] > 1:
+                rebound = min(fwd_growth, gs[1][1])
             this_year_growth = float(g0) if g0 is not None and not np.isnan(g0) else None
         et = t.eps_trend
         if et is not None and not et.empty and '+1y' in et.index and et.loc['+1y', '90daysAgo']:
@@ -460,7 +530,7 @@ def _analyze(t, ticker, market, tw_name, tw_ind, price):
     fcf_yield = _div(fcf_ttm, mcap)
     dy = info.get('dividendYield')                       # Yahoo 已是百分比
     dy = float(dy) if dy is not None else None
-    g_for_peg = fwd_growth if fwd_growth is not None else this_year_growth
+    g_for_peg = rebound if rebound is not None else fwd_growth if fwd_growth is not None else this_year_growth
     if g_for_peg is None and rev_cagr is not None:
         g_for_peg = rev_cagr
     peg = _div(fpe or pe, g_for_peg * 100) if g_for_peg and g_for_peg > 0.01 and (fpe or pe) else None
@@ -528,7 +598,7 @@ def _analyze(t, ticker, market, tw_name, tw_ind, price):
         'name': tw_name or info.get('shortName') or info.get('longName') or ticker,
         'name_en': info.get('longName') or info.get('shortName'),
         'sector': tw_ind or sector, 'industry': info.get('industry'), 'currency': info.get('currency') or cur,
-        'price': round(float(price), 2), 'mcap': mcap, 'financial': financial,
+        'fx': fx, 'price': round(float(price), 2), 'mcap': mcap, 'financial': financial,
         'updated': pd.Timestamp.now(tz='Asia/Taipei').strftime('%Y-%m-%d %H:%M'),
         'latest_q': str(rev_q.dropna().index[-1].date()) if len(rev_q.dropna()) else None,
         'score': total, 'quality': quality, 'value_score': val_score, 'pillars': pillars,
@@ -681,12 +751,14 @@ def _fair_value(market, financial, price, eps_ttm, fwd_eps, g, ref_pe, own_pe, f
     fair = float(np.median(vals)) if len(vals) >= 3 else float(np.mean(vals))
     spread = max(vals) / min(vals) if min(vals) > 0 else 99
     conf = 'high' if len(vals) >= 3 and spread < 1.8 else 'low' if len(vals) < 2 or spread > 3 else 'mid'
+    if tgt and tgt > 0 and not 1 / 1.6 < fair / tgt < 1.6:      # 分析師太少、沒列入計算，但和我們差很多：不能當真
+        conf = 'low'
     for m in methods:
         m['value'] = round(m['value'], 2)
         m['upside'] = round((m['value'] / price - 1) * 100, 1)
     return {'value': round(fair, 2), 'low': round(min(vals), 2), 'high': round(max(vals), 2),
             'upside': round((fair / price - 1) * 100, 1), 'buy_below': round(fair * (1 - SAFETY), 2), 'methods': methods,
-            'confidence': conf, 'confidence_label': {'high': '高（三種方法接近）', 'mid': '中', 'low': '低（方法間差異大，僅供參考）'}[conf]}
+            'confidence': conf, 'confidence_label': {'high': '高（三種方法接近）', 'mid': '中', 'low': '低（方法太少或差異大，僅供參考）'}[conf]}
 
 
 def _recommend(quality, val_score, fv, price, flags, financial):

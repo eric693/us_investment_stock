@@ -89,3 +89,59 @@ def test_api(client, fa, monkeypatch):
     j = client.get('/api/financials/GOOD').get_json()
     assert j['rec']['label'] in ('買進', '逢低布局', '持有觀望', '避開') and len(j['pillars']) == 5
     assert client.get('/financials').status_code == 200
+
+
+def test_foreign_statements_are_converted(fa, monkeypatch):
+    """財報用台幣、1 ADR = 5 股：合理價要和直接用美元編製的同一家公司一樣。"""
+    def adr(t):
+        k = FakeTicker(growth=0.1, price=40.0)
+        for n in ('income_stmt', 'quarterly_income_stmt', 'cashflow', 'quarterly_cashflow', 'balance_sheet', 'quarterly_balance_sheet'):
+            d = getattr(k, n)
+            keep = d.index.isin(['Tax Rate For Calcs', 'Ordinary Shares Number', 'Diluted EPS'])
+            d.loc[~keep] *= 32
+            if 'Diluted EPS' in d.index:
+                d.loc['Diluted EPS'] *= 32 / 5
+            if 'Ordinary Shares Number' in d.index:
+                d.loc['Ordinary Shares Number'] *= 5
+        k.info['financialCurrency'] = 'TWD'
+        k.earnings_estimate['avg'] *= 32
+        k.earnings_estimate['currency'] = 'TWD'
+        return k
+    monkeypatch.setattr(fa, '_usd_value', lambda c: {'USD': 1.0, 'TWD': 1 / 32}[c])
+    monkeypatch.setattr(fa.yf, 'Ticker', lambda t: FakeTicker(growth=0.1, price=40.0))
+    a, _ = fa.analyze('HOME')
+    monkeypatch.setattr(fa.yf, 'Ticker', adr)
+    b, _ = fa.analyze('ADR')
+    assert b['fx'] == {'from': 'TWD', 'to': 'USD', 'rate': 1 / 32} and a['fx'] is None
+    assert [m['value'] for m in b['fair']['methods']] == pytest.approx([m['value'] for m in a['fair']['methods']], rel=1e-3)
+    assert b['score'] == a['score']
+    monkeypatch.setattr(fa, '_usd_value', lambda c: None)
+    assert '匯率' in fa.analyze('ADR2')[1]                         # 抓不到匯率就不給錯的數字
+
+
+def test_adr_ratio(fa):
+    assert [fa._adr_ratio(*x) for x in ((25.93, 5.186), (17.148, 3.413), (0.7052, 7.0517), (24.1, 24.0), (None, 5), (1.3, 1))] == [5, 5, 0.1, 1, 1, 1]
+
+
+def test_total_share_count_is_used_for_dual_class(fa, monkeypatch):
+    def dual(t):
+        k = FakeTicker(growth=0.1, price=40.0)
+        k.info.update(sharesOutstanding=50.0, impliedSharesOutstanding=100.0)
+        return k
+    monkeypatch.setattr(fa.yf, 'Ticker', lambda t: FakeTicker(growth=0.1, price=40.0))
+    a, _ = fa.analyze('ONE')
+    monkeypatch.setattr(fa.yf, 'Ticker', dual)
+    assert fa.analyze('TWO')[0]['fair']['value'] == a['fair']['value']
+
+
+def test_rebound_year_is_not_used_as_growth(fa, monkeypatch):
+    """去年基期幾乎是零、今年 EPS +534%：估值要用明年的成長率，不能讓合理價膨脹。"""
+    def tk(g0, target=None, n=0):
+        k = FakeTicker(growth=0.1, price=40.0)
+        k.earnings_estimate.loc['0y', 'growth'], k.earnings_estimate.loc['+1y', 'growth'] = g0, -0.02
+        k.info.update(targetMeanPrice=target, numberOfAnalystOpinions=n)
+        return k
+    run = lambda code, *a: (monkeypatch.setattr(fa.yf, 'Ticker', lambda t: tk(*a)), fa.analyze(code)[0]['fair'])[1]
+    flat, jump = run('FLAT', -0.02), run('JUMP', 5.34)
+    assert jump['value'] == pytest.approx(flat['value'], rel=1e-6)
+    assert run('FAR', -0.02, flat['value'] / 2, 3)['confidence'] == 'low'        # 和目標價差一倍 → 信心低
