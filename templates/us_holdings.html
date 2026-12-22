@@ -20,11 +20,15 @@ input[type=text], input[type=number] { height: 36px; padding: 0 12px; border: 1p
 .btn { height: 36px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--accent-grad); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
 .btn.sub { background: var(--surface-1); color: var(--text); border: 1px solid var(--card-bd2); font-weight: 500; }
 .stats { display: flex; gap: 12px 32px; flex-wrap: wrap; margin-top: 14px; }
-.stats div span { display: block; font-size: .74rem; color: var(--text-dim); } .stats div b { font: 700 1.15rem 'JetBrains Mono', monospace; }
+.stats div > span { display: block; font-size: .74rem; color: var(--text-dim); } .stats div b { font: 700 1.15rem 'JetBrains Mono', monospace; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .ev { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; }
 .ev li { padding: 7px 0; border-top: 1px solid var(--line); font-size: .84rem; display: flex; gap: 10px; } .ev li:first-child { border-top: 0; }
 .ev time { color: var(--text-dim); font: .76rem 'JetBrains Mono', monospace; flex: none; padding-top: 2px; } .ev b { flex: none; min-width: 46px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+.chips button { height: 32px; padding: 0 12px; border: 1px solid var(--card-bd2); border-radius: 999px; background: var(--surface-1); color: var(--text-mid); font: inherit; font-size: .78rem; cursor: pointer; }
+.chips button[aria-pressed=true] { background: var(--accent-grad); border-color: transparent; color: #fff; font-weight: 700; }
+.tbl td.why { white-space: normal; min-width: 150px; max-width: 230px; } .why .sm { margin-top: 4px; line-height: 1.5; }
 .scroll { overflow-x: auto; }
 .tbl { width: 100%; border-collapse: collapse; font-size: .84rem; }
 .tbl th { color: var(--text-dim); font-weight: 600; font-size: .74rem; padding: 8px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: right; }
@@ -68,8 +72,10 @@ input[type=text], input[type=number] { height: 36px; padding: 0 12px; border: 1p
   </section>
   <section class="card2"><h2>大廠目前可以考慮買的 <span class="hint" id="bigD" style="font-weight:400"></span></h2>
     <div id="big"><p class="hint">讀取中…</p></div></section>
+  <section class="card2"><h2>推薦長期追蹤 <span class="hint" id="trkD" style="font-weight:400"></span></h2>
+    <div id="trk"><p class="hint">讀取中…</p></div></section>
   <section class="card2"><h2>我的持股</h2><div class="scroll" id="list"></div>
-    <p class="hint" style="margin-top:10px">三關依序是：價格合理、前景沒變差、趨勢向上，全部過關才是「可考慮」，點一列看還差什麼。ETF 與加密貨幣只看趨勢。適合買進價的下限是 50／200 日均線較高的一條，上限是財報買進價，且不超過下限加 2 倍 ATR；現價低於下限代表要等站回去，不是更便宜可以撿。適合賣出價：停利是合理價與分析師目標價較低的一個，停損是支撐均線減 1 倍 ATR，標示「減碼」的是趨勢已破、反彈就先賣一部分。這套規則沒有經過回測，過關也可能虧錢。</p></section>
+    <p class="hint" style="margin-top:10px">三關依序是：價格合理、前景沒變差、趨勢向上，全部過關才是「可考慮」，點一列看還差什麼。ETF 與加密貨幣只看趨勢。適合買進價的下限是 50／200 日均線較高的一條，上限是財報買進價，且不超過下限加 2 倍 ATR；現價低於下限代表要等站回去，不是更便宜可以撿。適合賣出價：停利是合理價與分析師目標價較低的一個，停損是 200 日均線減 1 倍 ATR，只看這一條線，標示「減碼」的是趨勢已破、反彈就先賣一部分。只有趨勢這一關回測過，過關也可能虧錢。</p></section>
   <div class="grid2">
     <section class="card2"><h2>變化紀錄</h2><ul class="ev" id="ev"></ul>
       <label class="hint" style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer"><input type="checkbox" id="ntf"><span>有新變化時推播給我，並每天早上送一次買賣價位 <span id="ntfN"></span></span></label></section>
@@ -123,7 +129,7 @@ input[type=text], input[type=number] { height: 36px; padding: 0 12px; border: 1p
   }
   function row(r) {
     const open = OPEN === r.code, ok = r.price != null;
-    return `<tr class="r" data-c="${esc(r.code)}"><td class="nm"><button aria-expanded="${open}">${esc(r.show)}</button><small>${esc(r.name)}</small></td>
+    return `<tr class="r" data-c="${esc(r.code)}"><td class="nm"><button aria-expanded="${open}">${esc(r.show)}</button><small>${r.group ? esc(r.group) + '・' : ''}${esc(r.name)}</small></td>
       <td>${spark(r.spark)}</td><td class="num"><b>${num(r.price)}</b><span class="sm">${P(r.chg, 2)}</span></td>
       <td>${ok ? `<span class="pill b-${r.buy.result}">${BUY[r.buy.result]}</span><span class="g3">${r.buy.gates.map(g => `<span class="${MC[g.state] || ''}" title="${esc(g.name)}：${MW[g.state]}">${MARK[g.state]}</span>`).join('')}</span>` : '<span class="hint">等待更新</span>'}</td><td class="num">${zone(r)}</td><td class="num">${sellCell(r)}</td><td class="num">${P(r.m1)}</td>
       <td class="num">${ok ? pct(r.off_hi) : '—'}${ok && !r.full_year ? '<span class="sm">上市以來</span>' : ''}</td><td class="num">${r.vol == null ? '—' : (r.vol * 100).toFixed(0) + '%'}</td>
@@ -158,7 +164,7 @@ input[type=text], input[type=number] { height: 36px; padding: 0 12px; border: 1p
       <ol>${b.gates.map(g => `<li><b class="${MC[g.state] || ''}">${MARK[g.state]} ${esc(g.name)}（${MW[g.state]}）</b>　${esc(g.text)}</li>`).join('')}</ol>
       ${b.notes.map(n => `<p class="hint">注意：${esc(n)}</p>`).join('')}
       ${b.lo == null && b.zone_note && !['no', 'na'].includes(b.result) ? `<p class="hint">適合買進價：${esc(b.zone_note)}</p>` : ''}
-      ${b.stop ? `<p class="hint">適合買進價 <b class="num">${num(b.lo)}～${num(b.hi)}</b>。以 <b class="num">${num(b.ref)}</b> 買進的話，停損價 <b class="num">${num(b.stop)}</b>（支撐均線減 1 倍 ATR）；每 1 萬美元資金${b.per10k ? `最多買 <b class="num">${b.per10k}</b> ${r.code.endsWith('-USD') ? '顆' : '股'}，停損時約虧總資金 1% 以內，跳空大跌時可能更多` : '買 1 股，停損時就會虧超過總資金 1%'}。</p>` : ''}${sellBox(r)}${hist(r)}</div>`;
+      ${b.stop ? `<p class="hint">適合買進價 <b class="num">${num(b.lo)}～${num(b.hi)}</b>。以 <b class="num">${num(b.ref)}</b> 買進的話，停損價 <b class="num">${num(b.stop)}</b>（200 日均線減 1 倍 ATR）；每 1 萬美元資金${b.per10k ? `最多買 <b class="num">${b.per10k}</b> ${r.code.endsWith('-USD') ? '顆' : '股'}，停損時約虧總資金 1% 以內，跳空大跌時可能更多` : '買 1 股，停損時就會虧超過總資金 1%'}。</p>` : ''}${sellBox(r)}${hist(r)}</div>`;
   }
   function detail(r) {
     const p = (l, v) => `<p><span>${l}</span><b class="num">${v}</b></p>`, eq = r.type === 'EQUITY', u = 'https://seekingalpha.com/symbol/' + encodeURIComponent(r.code.endsWith('-USD') ? r.code : r.code.replace('-', '.'));
@@ -179,24 +185,44 @@ input[type=text], input[type=number] { height: 36px; padding: 0 12px; border: 1p
     const b = (s.items || []).slice(0, 5).map(x => li(x.title, x.url, `${x.author}・${tm(x.time)}`)).join('');
     $('#news').innerHTML = (a ? `<h3>最新新聞</h3><ul>${a}</ul>` : '<p class="hint">暫時沒有新聞</p>') + (b ? `<h3>Seeking Alpha（只有管理員看得到）</h3><ul>${b}</ul>` : '');
   }
+  let CAT = new URLSearchParams(location.search).get('cat') || '', BIG = null;
   async function loadBig() {
-    let d;
-    try { const r = await fetch('/api/us/big'); d = await r.json(); if (!r.ok) throw 0; } catch (e) { $('#big').innerHTML = '<p class="hint">暫時讀不到</p>'; return; }
-    const S = {'Technology': '科技', 'Communication Services': '通訊服務', 'Healthcare': '醫療', 'Financial Services': '金融', 'Consumer Cyclical': '非必需消費', 'Consumer Defensive': '必需消費',
-      'Industrials': '工業', 'Energy': '能源', 'Basic Materials': '原物料', 'Utilities': '公用事業', 'Real Estate': '不動產'}, zh = s => S[s] || s || '';
-    $('#bigD').textContent = d.date ? `依 ${d.date.slice(5)} 收盤・檢查 ${d.checked} 家` : '';
+    try { const r = await fetch('/api/us/big'), d = await r.json(); if (!r.ok) throw 0; BIG = d; } catch (e) { $('#big').innerHTML = '<p class="hint">暫時讀不到</p>'; return; }
+    renderBig();
+  }
+  function renderBig() {
+    const d = BIG;
+    $('#bigD').textContent = d.date ? `依 ${d.date.slice(5)} 收盤・檢查 ${d.checked} 家${d.extra ? `，另加 ${d.extra} 家資安股` : ''}` : '';
     if (!d.checked) { $('#big').innerHTML = '<p class="hint">資料準備中，每天美股收盤後更新</p>'; return; }
     const tr = r => `<tr><td class="nm"><a href="/?ticker=${encodeURIComponent(r.code)}" style="color:var(--text);font-weight:700">${esc(r.code)}</a><small>${esc(r.name)}</small></td>
-      <td class="num"><b>${num(r.price)}</b><span class="sm">${P(r.chg, 2)}</span></td><td class="num"><b>${num(r.lo)}～<br class="mb">${num(r.hi)}</b></td><td class="num"><b>停利 ${num(r.tp)}</b><span style="display:block">停損 ${num(r.stop)}</span></td>
-      <td class="num">${num(r.fair)}<span class="sm">${P(r.upside, 0)}・信心${r.conf === 'high' ? '高' : '中'}</span></td><td class="num">${P(r.rev1)}</td><td>${esc(zh(r.sector))}</td><td class="num">${esc((r.earnings || '—').slice(5) || '—')}</td>
+      <td class="num"><b>${num(r.price)}</b><span class="sm">${P(r.chg, 2)}</span></td>${CAT ? `<td class="why"><span class="pill b-${r.result}">${BUY[r.result]}</span><span class="sm">${esc(r.next)}</span></td>` : ''}
+      <td class="num">${r.lo == null ? '—' : `<b>${num(r.lo)}～<br class="mb">${num(r.hi)}</b>`}</td><td class="num"><b>${r.sell === 'weak' ? '減碼' : '停利'} ${num(r.tp)}</b><span style="display:block">停損 ${num(r.stop)}</span>${SELL[r.sell] ? `<span class="sm" style="color:#d97706">${SELL[r.sell]}</span>` : ''}</td>
+      <td class="num">${num(r.fair)}${r.fair == null ? '' : `<span class="sm">${P(r.upside, 0)}・信心${({high: '高', mid: '中'})[r.conf] || '低'}</span>`}</td><td class="num">${P(r.rev1)}</td>${CAT ? '' : `<td>${esc(r.group || '')}</td>`}<td class="num">${esc((r.earnings || '—').slice(5) || '—')}</td>
       <td>${r.mine ? '<span class="hint">已在清單</span>' : `<button class="btn sub" data-add="${esc(r.code)}" style="height:30px;padding:0 12px">加入</button>`}</td></tr>`;
-    $('#big').innerHTML = (d.rows.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>公司</th><th>現價</th><th>適合買進價</th><th>適合賣出價</th><th>合理價</th><th>明年 EPS 修正</th><th>產業</th><th>下次財報</th><th></th></tr></thead><tbody>${d.rows.map(tr).join('')}</tbody></table></div>`
+    if (!d.groups.some(g => g[0] === CAT)) CAT = '';
+    const rows = CAT ? d.all.filter(r => r.group === CAT) : d.rows, nBuy = g => d.all.filter(r => r.group === g && r.result === 'buy').length;
+    const chips = `<div class="chips" role="group" aria-label="產業">${[['', d.checked], ...d.groups].map(([g, n]) => `<button data-cat="${esc(g)}" aria-pressed="${g === CAT}">${g ? `${esc(g)} ${n}` : '全部推薦'}</button>`).join('')}</div>`;
+    $('#big').innerHTML = chips + (CAT ? `<p class="hint" style="margin:0 0 6px">${esc(CAT)}共 ${rows.length} 家，三關全過 ${nBuy(CAT)} 家。${rows.some(r => r.extra) ? `其中 ${rows.filter(r => r.extra).length} 家市值不到前 100，波動通常較大，過關也不會列入大廠推薦。` : ''}</p>` : '')
+      + (rows.length ? `<div class="scroll"><table class="tbl"><thead><tr><th>公司</th><th>現價</th>${CAT ? '<th>能不能買</th>' : ''}<th>適合買進價</th><th>適合賣出價</th><th>合理價</th><th>明年 EPS 修正</th>${CAT ? '' : '<th>產業</th>'}<th>下次財報</th><th></th></tr></thead><tbody>${rows.map(tr).join('')}</tbody></table></div>`
         : '<p style="font-size:.88rem;margin:4px 0 10px">今天沒有大廠三關全過，先不用急著買。</p>')
-      + (d.crowded ? `<p class="hint" style="margin-top:10px">注意：${d.rows.length} 檔裡有 ${d.crowded.n} 檔是${esc(zh(d.crowded.sector))}股，容易一起漲跌，不要全部買。</p>` : '')
-      + (d.near.length ? `<p class="hint" style="margin-top:10px">快要符合：${d.near.map(r => `<b>${esc(r.code)}</b> ${esc(r.next)}`).join('；')}</p>` : '')
-      + `<p class="hint" style="margin-top:10px">從在美國掛牌、市值最大的 100 家公司裡，挑出三關全過、且合理價信心不是「低」的，依合理價空間排序${d.more > 0 ? `，另有 ${d.more} 檔未列出` : ''}。外國公司的財報已換算成美元。這是規則篩選的結果，不保證賺錢。趨勢關加停損用 2005～2026 年股價回測過：年化約 6.5%，輸給 SPY 的 11%，但最大跌幅 19%，比 SPY 的 55% 小；價格和前景兩關沒有歷史預估資料，無法回測。</p>`;
+      + (!CAT && d.crowded ? `<p class="hint" style="margin-top:10px">注意：${d.rows.length} 檔裡有 ${d.crowded.n} 檔是${esc(d.crowded.sector)}股，容易一起漲跌，不要全部買。</p>` : '')
+      + (!CAT && d.all.some(r => r.extra && r.result === 'buy') ? `<p class="hint" style="margin-top:10px">資安分類另有 ${d.all.filter(r => r.extra && r.result === 'buy').map(r => `<b>${esc(r.code)}</b>`).join('、')} 三關全過，市值較小，沒有列入大廠。</p>` : '')
+      + (!CAT && d.near.length ? `<p class="hint" style="margin-top:10px">快要符合：${d.near.map(r => `<b>${esc(r.code)}</b> ${esc(r.next)}`).join('；')}</p>` : '')
+      + `<p class="hint" style="margin-top:10px">從在美國掛牌、市值最大的 100 家公司裡，挑出三關全過、且合理價信心不是「低」的，依合理價空間排序${d.more > 0 ? `，另有 ${d.more} 檔未列出` : ''}。外國公司的財報已換算成美元。這是規則篩選的結果，不保證賺錢。趨勢關加頁面上的停損用 2005～2026 年股價回測過：年化約 9.8%，輸給 SPY 的 11%，但最大跌幅 21%，比 SPY 的 55% 小；價格和前景兩關沒有歷史預估資料，無法回測，改用下面的長期追蹤驗證。</p>`;
   }
-  $('#big').addEventListener('click', async e => { const b = e.target.closest('[data-add]'); if (!b) return; b.disabled = true; await api({action: 'add', code: b.dataset.add}); loadBig(); });
+  async function loadTrack() {
+    let d;
+    try { const r = await fetch('/api/us/track'); d = await r.json(); if (!r.ok) throw 0; } catch (e) { $('#trk').innerHTML = '<p class="hint">暫時讀不到</p>'; return; }
+    $('#trkD').textContent = d.first ? `從 ${d.first} 開始・已記錄 ${d.days} 個交易日` : '';
+    const st = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
+    const state = r => r.exit_date ? `已${r.why}` : !r.entry_date ? '等開盤買進' : r.why ? `碰到${r.why}，等開盤賣` : '持有中';
+    $('#trk').innerHTML = (d.n ? `<div class="stats" style="margin:0 0 12px">${st('推薦', d.n)}${st('已結束', d.done)}${st('平均報酬', P(d.ret))}${st('同期 SPY', P(d.spy))}${st('贏過 SPY', d.beat == null ? '—' : (d.beat * 100).toFixed(0) + '%')}${st('已結束勝率', d.win == null ? '—' : (d.win * 100).toFixed(0) + '%')}</div>
+      <div class="scroll" style="max-height:420px;overflow-y:auto"><table class="tbl"><thead><tr><th>公司</th><th>推薦日</th><th>推薦時收盤</th><th>買進價</th><th>現價／賣出價</th><th>報酬</th><th>同期 SPY</th><th>差距</th><th>狀態</th></tr></thead><tbody>${d.rows.map(r => `<tr><td class="nm"><b>${esc(r.code)}</b><small>${r.grp ? esc(r.grp) + '・' : ''}${esc(r.name)}</small></td>
+        <td class="num">${esc(r.date)}</td><td class="num">${num(r.price)}</td><td class="num">${num(r.entry)}</td><td class="num">${num(r.last)}<span class="sm">${esc((r.last_date || '').slice(5))}</span></td><td class="num">${P(r.ret)}</td><td class="num">${P(r.spy)}</td><td class="num">${r.ret == null ? '—' : P(r.ret - r.spy)}</td><td>${state(r)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint">還沒有推薦紀錄，下次美股收盤後開始累積。</p>')
+      + `<p class="hint" style="margin-top:10px">每筆推薦都假設隔天開盤買進，收盤碰到前一天顯示的停利或停損，就在再隔天開盤賣出，和同一段時間的 SPY 比較，價格已還原股利，沒有扣手續費。紀錄存下後不會回頭修改。結束的推薦累積到 30 筆以上，數字才開始有參考價值。</p>`;
+  }
+  $('#big').addEventListener('click', async e => { const g = e.target.closest('[data-cat]'); if (g) { CAT = g.dataset.cat; renderBig(); $(`#big [data-cat="${CAT}"]`).focus(); return; }
+    const b = e.target.closest('[data-add]'); if (!b) return; b.disabled = true; await api({action: 'add', code: b.dataset.add}); loadBig(); });
   $('#list').addEventListener('click', e => {
     const rm = e.target.closest('[data-rm]');
     if (rm) { const c = rm.closest('form').dataset.c; if (confirm(`從清單移除 ${c}？`)) { OPEN = null; api({action: 'remove', code: c}); } return; }
@@ -207,8 +233,8 @@ input[type=text], input[type=number] { height: 36px; padding: 0 12px; border: 1p
   $('#add').onsubmit = async e => { e.preventDefault(); const v = $('#code').value.trim(); if (v && await api({action: 'add', code: v})) $('#code').value = ''; };
   $('#ntf').onchange = e => api({action: 'notify', on: e.target.checked});
   // 自動更新；正在填股數或打字時不重畫，避免輸入被清掉
-  setInterval(() => { if (!document.hidden && !/INPUT/.test(document.activeElement.tagName)) { api(); loadBig(); } }, 300000);
-  api(); loadBig();
+  setInterval(() => { if (!document.hidden && !/INPUT/.test(document.activeElement.tagName)) { api(); loadBig(); loadTrack(); } }, 300000);
+  api(); loadBig(); loadTrack();
 })();
 </script>
 </body>

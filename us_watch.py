@@ -6,12 +6,16 @@
 - 事件（穿越均線、異常漲跌、一年新高新低、財報將至…）只用「已收盤」的日 K 判斷，避免盤中反覆觸發；
   寫進 events 表累積成時間軸，使用者可選擇推播。
 - 三關（價格、前景、趨勢）回答「現在能不能買」：三關都過才是「可考慮」，見 gates()。
-  只有趨勢關加停損用股價回測過（現有 S&P 500＋Nasdaq-100 成分股，2005～2026）：年化約 6.5%、最大跌幅 19%，SPY 是 11%、55%。
-  價格和前景兩關沒有歷史預估資料，無法回測。
+  只有趨勢關加停損用股價回測過（現有 S&P 500＋Nasdaq-100 成分股，2005～2026，隔天照前一天顯示的停損賣）：
+  年化約 9.8%、最大跌幅 21%，SPY 是 11%、55%。價格和前景兩關沒有歷史預估資料，無法回測，改用長期追蹤驗證。
+- 長期追蹤：每個收盤日把檢查過的公司三關判斷存進 daily 表（日後才有當時的估值與預估可回測），新推薦開一筆 trade，
+  隔天開盤買、照前一天顯示的停利停損隔天開盤賣，和同期間 SPY 比，見 update_track()。
 - 適合買進價：下限是 50／200 日均線較高者（跌破代表趨勢轉弱），上限是財報買進價、且不超過下限加 2 倍 ATR（不追高）。
   只用已收盤的日 K 計算，所以盤中不會跳動；每天存一筆到 plan 表，看得到歷史變化。
-- 適合賣出價：見 sell()。停利是合理價與分析師目標價較低者；停損是支撐均線減 1 倍 ATR，買進試算用的也是同一個停損。
+- 適合賣出價：見 sell()。停利是合理價與分析師目標價較低者；停損是 200 日均線減 1 倍 ATR，只看這一條線，買進試算用的也是同一個。
+  （原本用最近的支撐均線，會隨均線往下換；2005～2026 回測年化 9.2%，不如只看 200 日均線的 9.8%。）
 - 大廠推薦：在美國掛牌、市值最大的 100 家公司（含台積電等 ADR）每天收盤後跑同一套三關，全部過關、且合理價信心不是「低」的才列出，見 big_picks()。
+  另外檢查 CYBER 名單裡的其他資安股，只列在「資安」分類。
 股數與成本可以不填；填了才計算市值、損益與權重。
 """
 import os
@@ -43,6 +47,11 @@ KEY = 'us_watch'                  # {'items': [{'code', 'shares', 'cost'}], 'not
 MAX_ITEMS = 60
 FUND_TTL = 12 * 3600       # 每天美股收盤後那次更新一定會重抓
 CRYPTO = {'BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'BNB'}       # 直接輸入 BTC 時當成比特幣
+# 產業分類：Yahoo 只分到「科技」，這裡把半導體、資安、軟體拆出來。Yahoo 沒有資安類（都算軟體），所以用名單
+CYBER = set('PANW CRWD FTNT ZS OKTA S CHKP GEN TENB QLYS RPD VRNS NET RBRK SAIL NTSK'.split())
+SECTORS = {'Technology': '科技', 'Communication Services': '通訊服務', 'Healthcare': '醫療', 'Financial Services': '金融', 'Consumer Cyclical': '非必需消費',
+           'Consumer Defensive': '必需消費', 'Industrials': '工業', 'Energy': '能源', 'Basic Materials': '原物料', 'Utilities': '公用事業', 'Real Estate': '不動產'}
+GROUPS = ['半導體', '資安', '軟體', '其他科技', *list(SECTORS.values())[1:]]
 _CODE = re.compile(r'^[A-Z0-9]{1,8}([.\-][A-Z]{1,3})?$')
 
 
@@ -59,6 +68,9 @@ def init_db():
         CREATE TABLE IF NOT EXISTS fund(code TEXT PRIMARY KEY, updated REAL, data TEXT);
         CREATE TABLE IF NOT EXISTS events(date TEXT, code TEXT, key TEXT, tone TEXT, text TEXT, PRIMARY KEY(date, code, key));
         CREATE TABLE IF NOT EXISTS big(code TEXT PRIMARY KEY, mcap REAL, updated REAL);
+        CREATE TABLE IF NOT EXISTS daily(date TEXT, code TEXT, price REAL, result TEXT, sl REAL, tp REAL, sell TEXT, data TEXT, PRIMARY KEY(date, code));
+        CREATE TABLE IF NOT EXISTS trade(code TEXT, date TEXT, grp TEXT, name TEXT, price REAL, extra INTEGER, entry_date TEXT, entry REAL, last_date TEXT, last REAL,
+                                         ret REAL, spy REAL, exit_date TEXT, why TEXT, PRIMARY KEY(code, date));
         CREATE TABLE IF NOT EXISTS plan(date TEXT, code TEXT, close REAL, lo REAL, hi REAL, result TEXT, PRIMARY KEY(date, code));
         ''')
         for col in ('tp REAL', 'sl REAL', 'sell TEXT'):           # 舊資料庫補欄位；兩個服務同時啟動時可能已被另一個加好
@@ -187,19 +199,16 @@ def sell(r, fa, gs, trusted):
     tp, src = min(cand) if cand else (None, '')
     eq = r.get('type') == 'EQUITY'
     sound = eq and gs[0]['state'] in ('ok', 'part') and gs[1]['state'] == 'ok'
-    sup = [round(m, 2) for m in (m50, m200) if m <= p]
-    if sup:
-        sl, why = max(sup) - atr, f"支撐均線 {max(sup):,.2f} 減 1 倍 ATR"
-    else:
-        sl, why = r.get('low20'), '近 20 日低點'
+    sl, why = m200 - atr, f'200 日均線 {m200:,.2f} 減 1 倍 ATR'
+    if p < sl:
+        return {'state': 'cut', 'tp': None, 'sl': round(sl, 2),
+                'text': f'已跌破停損 {sl:,.2f}（{why}），現價低 {(1 - p / sl) * 100:.1f}%，照規則該賣出；站回 {m200:,.2f} 之前不要加碼'}
     # 前景或價格也沒過關：不等目標價，反彈就先減碼。個股看 200 日均線；ETF 沒有這兩關，兩條均線都破才算
-    if not sound and (p < m200 if eq else not sup):
+    if not sound and (p < m200 if eq else p < min(m50, m200)):
         tp, src = min(m for m in (m20, m50, m200) if m and m > p), '上方最近的均線'
-    out = {'tp': round(tp, 2) if tp else None, 'sl': round(sl, 2) if sl else None, 'state': 'hold'}
-    stop_txt = f"跌破 {sl:,.2f}（{why}）就賣" if sl else ''
-    if sl and p < sl:
-        out.update(state='cut', text=f'已跌破停損 {sl:,.2f}（{why}），賣出')
-    elif tp and p >= tp:
+    out = {'tp': round(tp, 2) if tp else None, 'sl': round(sl, 2), 'state': 'hold'}
+    stop_txt = f'跌破 {sl:,.2f}（{why}）就賣'
+    if tp and p >= tp:
         out.update(state='take', text=f'現價已高於{src} {tp:,.2f}，可以分批賣；其餘{stop_txt}')
     elif src == '上方最近的均線':
         out.update(state='weak', text=f'趨勢已破，反彈到 {tp:,.2f}（{src}）附近先減碼；{stop_txt}')
@@ -262,8 +271,8 @@ def gates(r, fa=None, sib=None):
         nxt = '等' + '、'.join(todo + need)
     g = {'result': res, 'gates': out, 'notes': notes, 'next': nxt}
     g.update(lo=lo, hi=hi, zone_note=znote, sell=sell(r, fa, out, states[0] != 'part'))
-    if lo and lo > r['atr']:
-        stop = lo - r['atr']                                    # 和 sell() 站上均線後的停損相同
+    if lo and m200 > r['atr']:
+        stop = m200 - r['atr']                                  # 和 sell() 的停損相同
         ref = p if lo <= p <= hi else lo                        # 不在區間內就以下限試算
         # 每檔最多虧總資金 1%，換算成每 1 萬美元資金的股數上限
         n = min(100 / (ref - stop), 10000 / ref)
@@ -314,7 +323,7 @@ def fetch_fund(code):
     i = quant._guard(lambda: tk.info) or {}
     if not i.get('quoteType'):
         return None
-    f = {'name': i.get('longName') or i.get('shortName') or code, 'type': i['quoteType'], 'sector': i.get('sector')}
+    f = {'name': i.get('longName') or i.get('shortName') or code, 'type': i['quoteType'], 'sector': i.get('sector'), 'industry': i.get('industry')}
     if f['type'] == 'EQUITY':
         cal = quant._guard(lambda: tk.calendar)
         dates = (cal or {}).get('Earnings Date') if isinstance(cal, dict) else None
@@ -382,8 +391,6 @@ def refresh(codes):
         if len(done):
             c = technicals(done, code)
             t['closed'] = {k: c[k] for k in ('date', 'price', 'ma20', 'ma50', 'ma200', 'atr', 'rsi', 'bars')}
-            prev = done['Low'].iloc[-21:-1]                          # 不含當天，當天跌破才看得出來
-            t['closed']['low20'] = _f(prev.min()) if len(prev) else None
         _save('snap', code, t)
         if len(done):
             day = str(done.index[-1].date())
@@ -447,7 +454,7 @@ _COMMON = re.compile(r'^[A-Z]{1,5}(-[AB])?$')          # 排除特別股（JPM-P
 
 
 def sync_big():
-    """市值最大的 100 家（普通股與 ADR）；每天更新一次。抓不到就沿用舊名單。"""
+    """市值最大的 100 家（普通股與 ADR），加上名單裡其他資安股；每天更新一次。抓不到就沿用舊名單。"""
     from yfinance import EquityQuery as Q
     q = Q('and', [Q('eq', ['region', 'us']), Q('gt', ['intradaymarketcap', BIG_CAP]), Q('is-in', ['exchange', 'NMS', 'NYQ'])])
     res = quant._guard(lambda: yf.screen(q, sortField='intradaymarketcap', sortAsc=False, size=250))
@@ -461,6 +468,7 @@ def sync_big():
     rows = sorted(rows, key=lambda r: -r[1])[:BIG_N]
     if len(rows) < 20:
         return False
+    rows += [(c, None, time.time()) for c in sorted(CYBER - {r[0] for r in rows})]      # 市值不到前 100 的資安股也檢查，mcap 留空當記號
     with _db() as con:
         con.execute('DELETE FROM big')
         con.executemany('INSERT INTO big VALUES(?,?,?)', rows)
@@ -491,45 +499,125 @@ def refresh_big(force=False):
             return
         refresh([c])
         time.sleep(1)
+    update_track()
 
 
-def big_picks():
-    """(推薦, 只差趨勢且距離 3% 內的, 檢查檔數, 資料日期)。依合理價空間排序，不混入主觀判斷。"""
+def big_picks(live=True):
+    """(推薦, 只差趨勢且距離 3% 內的, 全部檢查過的, 資料日期)。依合理價空間排序，不混入主觀判斷。"""
     caps = _big()
     codes = set(caps)
     snaps, funds, scan = _load('snap', codes), _load('fund', codes), _ratings(codes)
-    ok, near, n, day = [], [], 0, None
+    ok, near, every, day = [], [], [], None
     for c in codes:
         t, f = snaps.get(c, (0, None))[1], funds.get(c, (0, None))[1]
         if not t or not f or not t.get('closed'):
             continue
-        n += 1
         day = max(day or '', t['closed']['date'])
         fa = scan.get(c) or {}
-        g = decide(c, f, t, scan)
+        g = decide(c, f, t, scan, live)
+        if not live:
+            t = dict(t, price=t['closed']['price'], rsi=t['closed'].get('rsi'))
+        row = {'code': c, 'name': f['name'], 'sector': f.get('sector'), 'group': group(c, f), 'result': g['result'], 'rec': fa.get('rec'), 'gates': [x['state'] for x in g['gates']], 'closed': t['closed']['date'], 'mcap': caps[c] or f.get('mcap'), 'extra': caps[c] is None, 'price': t['price'], 'chg': t['chg'], 'rsi': t['rsi'],
+               'vol': t['vol'], 'lo': g.get('lo'), 'hi': g.get('hi'), 'stop': g.get('stop') if g['result'] == 'buy' else g['sell'].get('sl'), 'per10k': g.get('per10k'), 'tp': g['sell'].get('tp'), 'sell': g['sell']['state'], 'fair': fa.get('fair'), 'conf': fa.get('conf'),
+               'upside': fa['fair'] / t['price'] - 1 if fa.get('fair') else None, 'rev1': f.get('rev1'), 'earnings': f.get('earnings'), 'notes': g['notes'], 'next': g['next'], 'updated': snaps[c][0]}
+        every.append(row)
         if fa.get('conf') not in ('mid', 'high') or not g.get('lo'):
+            if g['result'] == 'buy':                       # 三關過了但合理價不可靠：不推薦，看產業時也要講清楚
+                row.update(result='wait', next='三關都過，但合理價信心低，不列入推薦')
             continue
-        row = {'code': c, 'name': f['name'], 'sector': f.get('sector'), 'mcap': caps[c], 'price': t['price'], 'chg': t['chg'], 'rsi': t['rsi'],
-               'vol': t['vol'], 'lo': g['lo'], 'hi': g['hi'], 'stop': g.get('stop'), 'per10k': g.get('per10k'), 'tp': g['sell'].get('tp'), 'fair': fa['fair'], 'conf': fa['conf'],
-               'upside': fa['fair'] / t['price'] - 1, 'rev1': f.get('rev1'), 'earnings': f.get('earnings'), 'notes': g['notes'], 'next': g['next'], 'updated': snaps[c][0]}
+        if row['extra']:                                   # 不是大廠：只出現在資安分類，不進大廠推薦
+            continue
         if g['result'] == 'buy':
             ok.append(row)
         elif g['result'] == 'wait' and [x['state'] for x in g['gates']][:2] == ['ok', 'ok'] and (t['price'] >= g['lo'] * .97) and t['price'] <= g['hi'] * 1.03:
             near.append(row)
-    key = lambda r: -r['upside']
-    return sorted(ok, key=key), sorted(near, key=key), n, day
+    key = lambda r: -r['upside'] if r['upside'] is not None else 9
+    order = {'buy': 0, 'wait': 1, 'no': 2}
+    return sorted(ok, key=key), sorted(near, key=key), sorted(every, key=lambda r: (order.get(r['result'], 3), key(r))), day
 
 
 @bp.route('/api/us/big')
 def api_big():
-    ok, near, n, day = big_picks()
+    ok, near, every, day = big_picks()
     mine = {i['code'] for i in (userdata.get(userdata.current(), KEY) or {}).get('items', [])}
-    for r in ok + near:
+    for r in every:
         r['mine'] = r['code'] in mine
     top = ok[:BIG_TOP]
     sec = pd.Series([r['sector'] for r in top if r['sector']]).value_counts()
-    return jsonify(picks._clean({'rows': top, 'more': len(ok) - len(top), 'near': near[:6], 'checked': n, 'total': len(_big()), 'date': day,
-                                 'crowded': {'sector': sec.index[0], 'n': int(sec.iloc[0])} if len(sec) and len(top) >= 3 and sec.iloc[0] >= len(top) / 2 else None}))
+    return jsonify(picks._clean({'rows': top, 'more': len(ok) - len(top), 'near': near[:6], 'all': every, 'checked': sum(not r['extra'] for r in every), 'extra': sum(r['extra'] for r in every),
+                                 'groups': [[g, k] for g in GROUPS if (k := sum(r['group'] == g for r in every))], 'total': len(_big()), 'date': day,
+                                 'crowded': {'sector': SECTORS.get(sec.index[0], sec.index[0]), 'n': int(sec.iloc[0])} if len(sec) and len(top) >= 3 and sec.iloc[0] >= len(top) / 2 else None}))
+
+
+# ── 長期追蹤 ──────────────────────────────────────────────────────────
+def follow(px, spy, signal, plans):
+    """一筆推薦照規則走到現在。px、spy 是還原權值日 K；plans：{日期: (收盤價, 停利, 停損, sell 狀態)}。
+    推薦隔天開盤買；某天收盤碰到前一天顯示的停利或停損，再隔天開盤賣。還沒開盤可買時回傳 None。"""
+    px = px.assign(d=[str(x.date()) for x in px.index]).set_index('d')
+    s = spy.assign(d=[str(x.date()) for x in spy.index]).set_index('d')
+    days = [d for d in px.index if d > signal and d in s.index]
+    if not days or signal not in px.index:
+        return None
+    first, why, out = days[0], None, None
+    seen, close = signal, px['Close']
+    for d in days:
+        if why:
+            out = d
+            break
+        p = plans.get(seen)
+        if p and p[0]:                                   # 用漲跌幅比，分割或除息不會誤判
+            now = p[0] * close[d] / close[seen]
+            why = '停損' if p[2] and now < p[2] else '停利' if p[1] and p[3] != 'weak' and now >= p[1] else None
+        if d in plans:
+            seen = d
+    k, col = (out, 'Open') if out else (days[-1], 'Close')
+    entry = float(px['Open'][first])
+    return {'entry_date': first, 'entry': entry, 'last_date': k, 'last': float(px[col][k]), 'ret': float(px[col][k]) / entry - 1,
+            'spy': float(s[col][k]) / float(s['Open'][first]) - 1, 'exit_date': out, 'why': why}
+
+
+def update_track():
+    """大廠全部更新到同一個收盤日後跑一次：存當天判斷、開新的推薦、更新還沒結束的。"""
+    _, _, every, _ = big_picks(live=False)
+    if not every:
+        return
+    day = pd.Series([r['closed'] for r in every]).mode().iloc[-1]
+    every = [r for r in every if r['closed'] == day]
+    with _db() as con:
+        if not con.execute('SELECT 1 FROM daily WHERE date=? LIMIT 1', (day,)).fetchone():       # 存過就不改，避免事後用新資料改寫
+            keep = ('group', 'gates', 'rec', 'fair', 'conf', 'rev1', 'lo', 'hi', 'mcap', 'extra')
+            con.executemany('INSERT INTO daily VALUES(?,?,?,?,?,?,?,?)',
+                            [(day, r['code'], r['price'], r['result'], r['stop'], r['tp'], r['sell'], json.dumps(picks._clean({k: r.get(k) for k in keep}), ensure_ascii=False)) for r in every])
+            held = {c for c, in con.execute('SELECT code FROM trade WHERE exit_date IS NULL')}
+            con.executemany('INSERT OR IGNORE INTO trade(code, date, grp, name, price, extra) VALUES(?,?,?,?,?,?)',
+                            [(r['code'], day, r['group'], r['name'], r['price'], int(r['extra'])) for r in every if r['result'] == 'buy' and r['code'] not in held])
+        todo = con.execute('SELECT code, date FROM trade WHERE exit_date IS NULL AND date < ? AND (last_date IS NULL OR last_date < ?)', (day, day)).fetchall()
+        plans = {}
+        for c in {c for c, _ in todo}:
+            plans[c] = {d: tuple(x) for d, *x in con.execute('SELECT date, price, tp, sl, sell FROM daily WHERE code=?', (c,))}
+    if not todo:
+        return
+    start = str((pd.Timestamp(min(d for _, d in todo)) - pd.Timedelta(days=7)).date())
+    hist = lambda c: closed_bars(quant._guard(lambda: yf.Ticker(c).history(start=start, interval='1d', auto_adjust=True)).dropna(subset=['Open', 'Close']), c)
+    spy = hist('SPY')
+    for c, d in todo:
+        r = follow(hist(c), spy, d, plans[c])
+        if r:
+            with _db() as con:
+                con.execute(f"UPDATE trade SET {', '.join(k + '=?' for k in r)} WHERE code=? AND date=?", (*r.values(), c, d))
+
+
+@bp.route('/api/us/track')
+def api_track():
+    with _db() as con:
+        cur = con.execute('SELECT * FROM trade ORDER BY date DESC, code')
+        rows = [dict(zip([x[0] for x in cur.description], r)) for r in cur.fetchall()]
+        days, first, n = con.execute('SELECT COUNT(DISTINCT date), MIN(date), COUNT(*) FROM daily').fetchone()
+    live, done = [r for r in rows if r['ret'] is not None], [r for r in rows if r['exit_date']]
+    avg = lambda k: float(np.mean([r[k] for r in live])) if live else None
+    return jsonify(picks._clean({'rows': rows[:100], 'n': len(rows), 'done': len(done), 'days': days, 'first': first, 'records': n, 'ret': avg('ret'), 'spy': avg('spy'),
+                                 'win': sum(r['ret'] > 0 for r in done) / len(done) if done else None,
+                                 'beat': sum(r['ret'] > r['spy'] for r in live) / len(live) if live else None}))
 
 
 SENT_KEY = 'us_watch_sent'        # 每日買進價最後推播的資料日期
@@ -551,7 +639,8 @@ def send_daily(now=None):
                 continue
             rows = con.execute(f"SELECT code, close, lo, hi, result FROM plan p WHERE code IN ({q}) AND lo IS NOT NULL AND result IN ('buy', 'wait') "
                                'AND date=(SELECT MAX(date) FROM plan WHERE code=p.code) ORDER BY result, code', codes).fetchall()
-            out = con.execute(f"SELECT code, close, tp, sl, sell FROM plan p WHERE code IN ({q}) AND sell IN ('take', 'cut') "
+            out = con.execute(f"SELECT code, close, tp, sl, sell FROM plan p WHERE code IN ({q}) AND (sell='take' OR sell='cut' AND COALESCE((SELECT sell FROM plan WHERE code=p.code AND date<p.date ORDER BY date DESC LIMIT 1), '')<>'cut') "      # 跌破停損只在第一天通知
+                             
                               'AND date=(SELECT MAX(date) FROM plan WHERE code=p.code) ORDER BY code', codes).fetchall()
         userdata.put(u, SENT_KEY, day)
         sells = [f"{show(r[0])} 收盤 {r[1]:,.2f}，" + (f'已到停利價 {r[2]:,.2f}' if r[4] == 'take' else f'已跌破停損價 {r[3]:,.2f}') for r in out]
@@ -597,6 +686,18 @@ def _loop():
 
 
 # ── 查詢 ──────────────────────────────────────────────────────────────
+def group(code, f):
+    """產業分類；ETF、加密貨幣與沒有資料的回傳 None。"""
+    ind, sec = f.get('industry') or '', f.get('sector')
+    if code in CYBER:
+        return '資安'
+    if ind.startswith('Semiconductor'):
+        return '半導體'
+    if ind.startswith('Software'):
+        return '軟體'
+    return '其他科技' if sec == 'Technology' else SECTORS.get(sec, sec)
+
+
 def show(code):
     return code[:-4] if is_crypto(code) else code
 
@@ -642,6 +743,7 @@ def view(user):
         c = i['code']
         r = {'code': c, 'show': show(c), 'shares': i.get('shares'), 'cost': i.get('cost'), 'name': c}
         r.update(funds.get(c, (0, {}))[1])
+        r['group'] = '加密貨幣' if is_crypto(c) else 'ETF' if r.get('type') == 'ETF' else group(c, r)
         if c in snaps:
             t = dict(snaps[c][1])
             rets[c] = t.pop('rets', {})

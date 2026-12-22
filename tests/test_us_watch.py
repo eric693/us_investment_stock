@@ -101,13 +101,13 @@ def test_gates(w):
     fa = {'rec': 'buy', 'buy_below': 110, 'conf': 'mid'}
     res = lambda f=fa, s=None, **k: w.gates(dict(r, **k), f, s)
     g = res()
-    assert g['result'] == 'buy' and g['stop'] == 90 == g['sell']['sl'] and g['per10k'] == 10
+    assert g['result'] == 'buy' and g['stop'] == 75 == g['sell']['sl'] and g['per10k'] == 4
     assert (g['lo'], g['hi']) == (95, 105)                                               # 均線～均線+2ATR，且不高於買進價
     assert res(dict(fa, buy_below=101))['hi'] == 101
     assert res(price=108)['result'] == 'wait' and '105.00' in res(price=108)['next']     # 不追高
     assert res(dict(fa, buy_below=70))['lo'] is None and '目前沒有' in res(dict(fa, buy_below=70))['zone_note']
     below = res(price=85)
-    assert below['lo'] == 95 and below['ref'] == 95 and below['stop'] == 90              # 還沒站上，以下限試算
+    assert below['lo'] == 95 and below['ref'] == 95 and below['stop'] == 75              # 還沒站上，以下限試算
     assert res(days_to_earnings=3, earnings='2026-12-25')['result'] == 'wait'            # 財報前不買
     assert res(ma200=120)['result'] == 'wait' and '200 日均線 120' in res(ma200=120)['next']
     assert res(dict(fa, buy_below=70))['result'] == 'wait' and '70.00' in res(dict(fa, buy_below=70))['next']
@@ -147,6 +147,11 @@ def test_daily_plan_history_and_push(client, w, fake, monkeypatch):
     w.send_daily(at(7)); assert sent == []
     w.send_daily(at(9)); w.send_daily(at(10))
     assert len(sent) == 1 and 'AAA' in sent[0]
+    for i, d in enumerate(('2026-12-21', '2026-12-22')):                         # 跌破停損只在第一天通知
+        with w._db() as con:
+            con.execute("INSERT OR REPLACE INTO plan(date, code, close, result, sl, sell) VALUES(?, 'AAA', 80, 'wait', 90, 'cut')", (d,))
+        w.send_daily(at(9))
+        assert ('已跌破停損價' in sent[-1]) == (i == 0) and len(sent) == 2 + i
 
 
 def test_crypto_missing_day_is_filled_from_hourly(w, monkeypatch):
@@ -172,11 +177,11 @@ def test_sync_big_filters(w, monkeypatch):
     assert {'GOOGL', 'BRK-B', 'TSM'} <= set(w._big()) and not {'GOOG', 'JPM-PC', 'BRK-A'} & set(w._big())
     many = [q(chr(65 + i) + chr(65 + j), cap=1e11 + i * 26 + j) for i in range(5) for j in range(26)]
     monkeypatch.setattr(w.yf, 'screen', lambda *a, **k: {'quotes': many})
-    assert w.sync_big() and len(w._big()) == 100 and 'EZ' in w._big() and 'AA' not in w._big()      # 只留最大的 100 家
+    assert w.sync_big() and sum(v is not None for v in w._big().values()) == 100 and w.CYBER <= set(w._big()) and 'EZ' in w._big() and 'AA' not in w._big()      # 只留最大的 100 家
     monkeypatch.setattr(w.yf, 'screen', lambda *a, **k: {'quotes': qs + letters})
     w.sync_big()
     monkeypatch.setattr(w.yf, 'screen', lambda *a, **k: {'quotes': qs})
-    assert not w.sync_big() and len(w._big()) == 23                              # 回傳太少時不清掉舊名單
+    assert not w.sync_big() and sum(v is not None for v in w._big().values()) == 23                              # 回傳太少時不清掉舊名單
 
 
 def test_big_picks(client, w, monkeypatch):
@@ -188,31 +193,58 @@ def test_big_picks(client, w, monkeypatch):
         w._save('snap', n, {'price': ch.get('price', 100), 'chg': 0, 'rsi': 55, 'vol': .3, 'closed': dict(c, **ch)})
         w._save('fund', n, {'name': n, 'type': 'EQUITY', 'sector': 'Tech', 'rev1': -.1 if n == 'BAD' else .1,
                             'fa': {'rec': 'buy', 'fair': 130, 'buy_below': 110, 'conf': 'low' if n == 'LOW' else 'mid'}})
-    ok, near, n, day = w.big_picks()
-    assert [r['code'] for r in ok] == ['OK1'] and [r['code'] for r in near] == ['NEAR'] and n == 4 and day == '2026-12-21'
+    ok, near, every, day = w.big_picks()
+    assert [r['code'] for r in ok] == ['OK1'] and [r['code'] for r in near] == ['NEAR'] and len(every) == 4 and day == '2026-12-21'
     login(client, 'amy', 'user12345')
     d = client.get('/api/us/big').get_json()
-    assert d['rows'][0]['mine'] is False and d['rows'][0]['stop'] == 90
+    assert d['rows'][0]['mine'] is False and d['rows'][0]['stop'] == 75
+    assert all(r['stop'] < r['price'] for r in d['all'])                        # 還不能買的，停損用現況算，不能高於現價
+    low = next(r for r in d['all'] if r['code'] == 'LOW')
+    assert low['result'] == 'wait' and '信心低' in low['next']                  # 合理價不可靠的不能標成可考慮
+
+
+def test_groups(client, w):
+    g = lambda c, ind, sec='Technology': w.group(c, {'industry': ind, 'sector': sec})
+    assert [g('NVDA', 'Semiconductors'), g('ASML', 'Semiconductor Equipment & Materials'), g('PANW', 'Software - Infrastructure'), g('MSFT', 'Software - Infrastructure'),
+            g('AAPL', 'Consumer Electronics'), g('JPM', 'Banks', 'Financial Services'), g('QQQ', None, None)] == ['半導體', '半導體', '資安', '軟體', '其他科技', '金融', None]
+    assert w.group('OLD', {'sector': 'Technology'}) == '其他科技'                # 還沒有 industry 的舊資料
+    c = {'date': '2026-12-21', 'price': 100, 'ma50': 95, 'ma200': 80, 'atr': 5, 'rsi': 55, 'bars': 300}
+    with w._db() as con:
+        con.executemany('INSERT INTO big VALUES(?,?,?)', [(n, 3e11, 1) for n in ('NVDA', 'CRWD')])
+    for n, ind in (('NVDA', 'Semiconductors'), ('CRWD', 'Software - Infrastructure')):
+        w._save('snap', n, {'price': 100, 'chg': 0, 'rsi': 55, 'vol': .3, 'closed': c})
+        w._save('fund', n, {'name': n, 'type': 'EQUITY', 'sector': 'Technology', 'industry': ind, 'rev1': .1})     # 沒有財報建議也要列得出來
+    login(client, 'amy', 'user12345')
+    d = client.get('/api/us/big').get_json()
+    assert d['groups'] == [['半導體', 1], ['資安', 1]] and {r['code'] for r in d['all']} == {'NVDA', 'CRWD'} and d['rows'] == []
+    fa = {'rec': 'buy', 'fair': 130, 'buy_below': 110, 'conf': 'high'}
+    with w._db() as con:
+        con.execute("INSERT INTO big VALUES('FTNT', NULL, 1)")
+    w._save('snap', 'FTNT', {'price': 100, 'chg': 0, 'rsi': 55, 'vol': .3, 'closed': c})
+    w._save('fund', 'FTNT', {'name': 'F', 'type': 'EQUITY', 'sector': 'Technology', 'rev1': .1, 'fa': fa})
+    d = client.get('/api/us/big').get_json()
+    x = next(r for r in d['all'] if r['code'] == 'FTNT')
+    assert x['result'] == 'buy' and x['group'] == '資安' and d['rows'] == [] and (d['checked'], d['extra']) == (2, 1)      # 小型資安股不進大廠推薦
 
 
 def test_sell_prices(w):
     r = {'code': 'A', 'type': 'EQUITY', 'price': 100, 'ma20': 98, 'ma50': 95, 'ma200': 80, 'rev1': .05, 'bars': 300, 'rsi': 60, 'atr': 5,
-         'low20': 60, 'target': 150, 'analysts': 10}
+         'target': 150, 'analysts': 10}
     fa = {'rec': 'buy', 'buy_below': 110, 'fair': 130, 'conf': 'mid'}
     s = lambda f=fa, **k: w.gates(dict(r, **k), f)['sell']
-    assert (s()['tp'], s()['sl'], s()['state']) == (130, 90, 'hold')
+    assert (s()['tp'], s()['sl'], s()['state']) == (130, 75, 'hold')
     assert s(dict(fa, conf='low'))['tp'] == 150                      # 合理價不可信時改用目標價
     assert s(price=135)['state'] == 'take'
-    assert s(price=90)['sl'] == 75                                   # 只剩 200 日均線支撐
-    assert s(price=70)['state'] == 'hold' and s(price=70)['sl'] == 60 and s(price=55)['state'] == 'cut'
-    weak = s(price=70, rev1=-.1)
+    assert s(price=90)['sl'] == s(price=78)['sl'] == s(price=60)['sl'] == 75       # 只看 200 日均線，股價跌了停損也不往下移
+    assert s(price=78)['state'] == 'hold' and s(price=70)['state'] == 'cut' and s(price=70)['tp'] is None
+    weak = s(price=78, rev1=-.1)
     assert weak['state'] == 'weak' and weak['tp'] == 80              # 前景差又跌破均線：反彈就減碼
-    half = s(price=85, ma50=82, ma20=88, ma200=95, rev1=-.1)
-    assert half['state'] == 'weak' and half['tp'] == 88 and half['sl'] == 77
-    assert s(None, type='ETF', target=None, price=85, ma50=82, ma200=95)['state'] == 'hold'
+    half = s(price=92, ma50=82, ma20=94, ma200=95, rev1=-.1)
+    assert half['state'] == 'weak' and half['tp'] == 94 and half['sl'] == 90
+    assert s(None, type='ETF', target=None, price=92, ma50=82, ma200=95)['state'] == 'hold'
     assert s(ma200=None)['state'] == 'na'
     etf = s(None, type='ETF', target=None)
-    assert etf['tp'] is None and etf['sl'] == 90
+    assert etf['tp'] is None and etf['sl'] == 75
 
 
 def test_old_plan_table_is_migrated(w, tmp_path, monkeypatch):
@@ -224,3 +256,43 @@ def test_old_plan_table_is_migrated(w, tmp_path, monkeypatch):
     w.init_db(); w.init_db()
     with w._db() as con:
         assert con.execute('SELECT close, tp, sell FROM plan').fetchall() == [(1, None, None)]
+
+
+def test_follow_a_recommendation(w):
+    """隔天開盤買；收盤跌破前一天的停損，再隔天開盤賣。"""
+    def df(o, c):
+        return pd.DataFrame({'Open': o, 'Close': c}, index=pd.bdate_range('2026-12-21', periods=len(c), tz='America/New_York'), dtype=float)
+    spy = df([100] * 5, [100, 101, 102, 103, 104])
+    px = df([99, 100, 104, 90, 80], [100, 103, 94, 85, 80])
+    plans = {'2026-12-21': (100, 130, 95, 'hold'), '2026-12-22': (103, 130, 96, 'hold'), '2026-12-23': (94, 130, 60, 'hold')}
+    r = w.follow(px, spy, '2026-12-21', plans)
+    assert (r['entry_date'], r['entry'], r['exit_date'], r['last'], r['why']) == ('2026-12-22', 100, '2026-12-24', 90, '停損')
+    assert r['ret'] == pytest.approx(-.1) and r['spy'] == 0
+    r = w.follow(px.iloc[:3], spy, '2026-12-21', plans)
+    assert r['exit_date'] is None and r['why'] == '停損' and r['spy'] == pytest.approx(.02)            # 還沒開盤，等賣
+    assert w.follow(px.iloc[:1], spy, '2026-12-21', plans) is None                                      # 還沒開盤，等買
+    half = px.iloc[:3] / 2                                                                              # 1 拆 2 後歷史價減半，不能當成跌破
+    assert w.follow(half.assign(Close=[50, 51.5, 51]), spy, '2026-12-21', plans)['why'] is None
+    up = w.follow(df([99, 100, 135, 131], [100, 131, 135, 131]), spy, '2026-12-21', plans)
+    assert up['why'] == '停利' and up['ret'] == pytest.approx(.35)
+
+
+def test_update_track(client, w, monkeypatch):
+    c = {'date': '2026-12-17', 'price': 100, 'ma50': 95, 'ma200': 80, 'atr': 5, 'rsi': 55, 'bars': 300}
+    fund = {'type': 'EQUITY', 'sector': 'Technology', 'rev1': .1, 'fa': {'rec': 'buy', 'fair': 130, 'buy_below': 110, 'conf': 'high'}}
+    with w._db() as con:
+        con.executemany('INSERT INTO big VALUES(?,?,?)', [('AAA', 3e11, 1), ('BBB', 3e11, 1)])
+    def day(**k):
+        for n in ('AAA', 'BBB'):
+            w._save('snap', n, {'price': 1, 'chg': 0, 'rsi': 55, 'vol': .3, 'closed': dict(c, **k)})       # 盤中現價 1 不能影響紀錄
+            w._save('fund', n, dict(fund, name=n, rev1=.1 if n == 'AAA' else -.1))
+    idx = pd.bdate_range('2026-12-17', periods=2, tz='America/New_York')
+    monkeypatch.setattr(FakeTicker, 'history', lambda self, **k: pd.DataFrame({'Open': [100., 100.], 'High': 1., 'Low': 1., 'Close': [100., 104.]}, index=idx))
+    monkeypatch.setattr(w.yf, 'Ticker', FakeTicker)
+    day(); w.update_track(); w.update_track()
+    login(client, 'amy', 'user12345')
+    d = client.get('/api/us/track').get_json()
+    assert (d['n'], d['days'], d['records']) == (1, 1, 2) and d['rows'][0]['code'] == 'AAA' and d['rows'][0]['price'] == 100 and d['ret'] is None
+    day(date='2026-12-18', price=104); w.update_track()
+    d = client.get('/api/us/track').get_json()
+    assert (d['n'], d['days']) == (1, 2) and d['ret'] == pytest.approx(.04) and d['spy'] == pytest.approx(.04)      # 同一檔持有中不重複開
