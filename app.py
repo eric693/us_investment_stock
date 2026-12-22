@@ -189,6 +189,8 @@ import tdcc
 import fear
 import nsf
 import txf
+import quant
+import us_watch
 
 
 def _hist(stock, period='1y', interval='1d', **kw):
@@ -3977,6 +3979,8 @@ tdcc.init(app, login_required)
 fear.init(app, login_required)
 nsf.init(app, login_required)
 txf.init(app, login_required)
+quant.init(app, login_required)
+us_watch.init(app, login_required)
 app.register_blueprint(notify.bp)
 
 

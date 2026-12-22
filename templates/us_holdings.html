@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>美股持股</title>
+<link rel="stylesheet" href="/static/css/style.css?v=13">
+{% include "_head.html" %}
+<style>
+.fw { max-width: 1240px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.fw > *, .grid2 > * { min-width: 0; }
+.card2 { background: var(--card-bg); border: 1px solid var(--card-bd); border-radius: 18px; box-shadow: var(--shadow); padding: 18px 20px; }
+.card2 h1 { font-size: 1.15rem; margin: 0; } .card2 h2 { font-size: 1rem; margin: 0 0 10px; }
+.hint { font-size: .78rem; color: var(--text-dim); line-height: 1.7; margin: 0; }
+.up { color: var(--red); } .dn { color: var(--green); }
+.num { font-family: 'JetBrains Mono', monospace; }
+.top { display: flex; gap: 10px 16px; flex-wrap: wrap; align-items: center; }
+.top form { display: flex; gap: 8px; margin-left: auto; }
+input[type=text], input[type=number] { height: 36px; padding: 0 12px; border: 1px solid var(--card-bd2); border-radius: 10px; background: var(--surface-1); color: var(--text); font: inherit; font-size: .86rem; width: 130px; box-sizing: border-box; }
+.btn { height: 36px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--accent-grad); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.btn.sub { background: var(--surface-1); color: var(--text); border: 1px solid var(--card-bd2); font-weight: 500; }
+.stats { display: flex; gap: 12px 32px; flex-wrap: wrap; margin-top: 14px; }
+.stats div span { display: block; font-size: .74rem; color: var(--text-dim); } .stats div b { font: 700 1.15rem 'JetBrains Mono', monospace; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.ev { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; }
+.ev li { padding: 7px 0; border-top: 1px solid var(--line); font-size: .84rem; display: flex; gap: 10px; } .ev li:first-child { border-top: 0; }
+.ev time { color: var(--text-dim); font: .76rem 'JetBrains Mono', monospace; flex: none; padding-top: 2px; } .ev b { flex: none; min-width: 46px; }
+.scroll { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: .84rem; }
+.tbl th { color: var(--text-dim); font-weight: 600; font-size: .74rem; padding: 8px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: right; }
+.tbl td { padding: 9px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl th:first-child, .tbl td:first-child { text-align: left; }
+.tbl tr.r { cursor: pointer; } .tbl tr.r:hover td { background: var(--surface-1); }
+.nm button { all: unset; cursor: pointer; font-weight: 700; } .nm button:focus-visible { outline: 2px solid #6d5dfc; border-radius: 4px; }
+.nm small { display: block; color: var(--text-dim); font-size: .7rem; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.sm { display: block; font-size: .7rem; color: var(--text-dim); }
+.pill { display: inline-block; font-size: .76rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--surface-1); color: var(--text-mid); }
+.g3 { display: block; margin-top: 4px; font-size: .7rem; letter-spacing: 3px; color: var(--text-dim); }
+.b-buy { background: var(--red-soft); color: var(--red); } .b-wait { background: rgba(217,119,6,.14); color: #d97706; } .b-no { background: rgba(5,150,105,.12); color: var(--green); }
+.gate { margin-bottom: 18px; } .gate h3 { margin: 0 0 8px; font-size: .92rem; } .gate ol { margin: 0; padding: 0; list-style: none; font-size: .82rem; line-height: 1.9; } .gate .hint { margin-top: 6px; }
+.l-bull { background: var(--red-soft); color: var(--red); } .l-bear { background: rgba(5,150,105,.12); color: var(--green); }
+.det td { text-align: left !important; white-space: normal; background: var(--surface-1); padding: 16px; }
+.dg { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; }
+.dg h3, .news h3 { margin: 0 0 6px; font-size: .84rem; }
+.dg p { display: flex; justify-content: space-between; gap: 8px; margin: 3px 0; font-size: .78rem; color: var(--text-mid); }
+.dg ul { margin: 0; padding: 0; list-style: none; font-size: .8rem; line-height: 1.8; }
+.edit { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; margin: 16px 0; font-size: .8rem; }
+.news ul { list-style: none; margin: 0 0 14px; padding: 0; } .news li { padding: 6px 0; border-top: 1px solid var(--line); font-size: .82rem; }
+.news a { color: var(--text); } .news small { display: block; color: var(--text-dim); font-size: .7rem; }
+.links { display: flex; gap: 16px; flex-wrap: wrap; font-size: .8rem; } .links a { color: var(--accent, #6d5dfc); }
+@media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .fw { padding: 10px; } .card2 { padding: 14px; } .top form { margin-left: 0; width: 100%; } .top form input { flex: 1; }
+  #list > table > thead > tr > th:nth-child(2), #list tr.r > td:nth-child(2) { display: none; }
+  .tbl th, .tbl td { padding-left: 5px; padding-right: 5px; } .nm small { max-width: 72px; } #list .num { font-size: .78rem; }
+  .det td { padding: 14px 8px; } .in { position: sticky; left: 8px; width: calc(100vw - 72px); } }
+</style>
+</head>
+<body>
+{% include "_appbar.html" %}
+<main class="fw">
+  <section class="card2">
+    <div class="top"><h1>美股持股</h1><span class="hint" id="upd" aria-live="polite">讀取中…</span>
+      <form id="add"><input type="text" id="code" placeholder="代碼，如 NVDA、BTC" aria-label="新增代碼"><button class="btn">加入</button></form></div>
+    <div class="stats" id="stats"></div>
+    <p class="hint" id="msg" aria-live="polite" style="color:var(--red)"></p>
+  </section>
+  <section class="card2"><div class="scroll" id="list"></div>
+    <p class="hint" style="margin-top:10px">三關依序是：價格合理、前景沒變差、趨勢向上，全部過關才是「可考慮」，點一列看還差什麼。ETF 與加密貨幣只看趨勢。適合買進價的下限是 50／200 日均線較高的一條，上限是財報買進價，且不超過下限加 2 倍 ATR；現價低於下限代表要等站回去，不是更便宜可以撿。這套規則沒有經過回測，過關也可能虧錢。</p></section>
+  <div class="grid2">
+    <section class="card2"><h2>變化紀錄</h2><ul class="ev" id="ev"></ul>
+      <label class="hint" style="display:flex;gap:8px;align-items:center;margin-top:10px;cursor:pointer"><input type="checkbox" id="ntf"><span>有新變化時推播給我，並每天早上送一次適合買進價 <span id="ntfN"></span></span></label></section>
+    <section class="card2"><h2>整體觀察</h2><div id="ov"></div></section>
+  </div>
+</main>
+<script>
+(function () {
+  const ADMIN = {{ (current_user and current_user.role == 'admin')|tojson }};
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const num = (v, d = 2) => v == null ? '—' : Number(v).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
+  const pct = (v, d = 1) => v == null ? '—' : (v > 0 ? '+' : '') + (v * 100).toFixed(d) + '%';
+  const col = v => v > 0 ? 'up' : v < 0 ? 'dn' : '';
+  const P = (v, d) => `<span class="${col(v)}">${pct(v, d)}</span>`;
+  const LV = {bull: '偏多', neutral: '中性', bear: '偏空', na: '資料不足'};
+  const BUY = {buy: '可考慮', wait: '等待', no: '不買', na: '資料不足'}, ORD = {buy: 0, wait: 1, no: 2, na: 3};
+  const MARK = {ok: '✓', part: '△', no: '✕', na: '？'}, MW = {ok: '過關', part: '只過一半', no: '沒過', na: '無法判斷'}, MC = {ok: 'up', no: 'dn'};
+  let D = null, OPEN = new URLSearchParams(location.search).get('code');
+
+  function spark(a) {
+    if (!a || a.length < 2) return '';
+    const lo = Math.min(...a), hi = Math.max(...a), k = hi - lo || 1;
+    return `<svg width="84" height="26" viewBox="0 0 84 26" aria-hidden="true"><polyline fill="none" stroke="var(--${a[a.length - 1] >= a[0] ? 'red' : 'green'})" stroke-width="1.5" points="${a.map((v, i) => (i / (a.length - 1) * 82 + 1).toFixed(1) + ',' + (24 - (v - lo) / k * 22).toFixed(1)).join(' ')}"/></svg>`;
+  }
+  async function api(body) {
+    $('#msg').textContent = '';
+    try {
+      const r = await fetch('/api/us/holdings', body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {});
+      if (r.status === 401) { location.href = '/login?next=/us/holdings'; return false; }
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      D = d; render(); return true;
+    } catch (e) { $('#msg').textContent = e.message; return false; }
+  }
+  function render() {
+    const day = D.rows.filter(r => !r.code.endsWith('-USD') && r.plan && r.plan.length).map(r => r.plan[0].date).sort().pop();
+    const o = D.overview, soon = D.rows.filter(r => r.earnings && new Date(r.earnings) >= new Date(new Date().toDateString())).sort((a, b) => a.earnings < b.earnings ? -1 : 1);
+    $('#upd').textContent = D.updated ? '更新 ' + new Date(D.updated * 1000).toLocaleString('zh-TW', {dateStyle: 'short', timeStyle: 'short'}) + '・開盤時每 15 分鐘更新' + (day ? `・適合買進價依 ${day.slice(5)} 收盤計算，每天收盤後更新` : '') : '背景更新中，幾分鐘後會出現資料';
+    const st = (l, v) => `<div><span>${l}</span><b>${v}</b></div>`;
+    $('#stats').innerHTML = st('檔數', D.rows.length) + st('可考慮', o.buy.buy) + st('等待', o.buy.wait) + st('不買', o.buy.no) + st('資料不足', o.buy.na)
+      + (D.total ? st('市值（美元）', num(D.total, 0)) : '') + (D.pnl != null ? st('未實現損益', `<span class="${col(D.pnl)}">${num(D.pnl, 0)}</span>`) : '');
+    $('#list').innerHTML = D.rows.length ? `<table class="tbl"><thead><tr><th>標的</th><th>近 60 日</th><th>價格</th><th>能不能買</th><th>適合買進價</th><th>近 1 個月</th><th>距一年高點</th><th>年化波動</th><th>目標價空間</th><th>五因子</th><th>SA Quant</th>${D.total ? '<th>權重</th><th>損益</th>' : ''}</tr></thead><tbody>${D.rows.slice().sort((a, b) => (ORD[(a.buy || {}).result] ?? 4) - (ORD[(b.buy || {}).result] ?? 4)).map(row).join('')}</tbody></table>`
+      : '<p class="hint" style="padding:30px 0;text-align:center">還沒有持股，在上方輸入代碼加入</p>';
+    $('#ev').innerHTML = D.events.map(e => `<li><time>${esc(e.date.slice(5))}</time><b>${esc(e.show)}</b><span class="${e.tone === 'up' ? 'up' : e.tone === 'down' ? 'dn' : ''}">${esc(e.text)}</span></li>`).join('') || '<li class="hint">還沒有紀錄，有變化時會累積在這裡</li>';
+    $('#ntf').checked = D.notify; $('#ntfN').innerHTML = D.ready ? '（LINE／手機通知）' : '（<a href="/account#notify" style="color:var(--red)">尚未設定通知管道</a>）';
+    $('#ov').innerHTML = `<p class="hint">${o.avg_corr == null ? '' : `兩兩平均相關係數 <b>${o.avg_corr}</b>，越接近 1 越容易同漲同跌。`}${o.n_pairs ? `有 ${o.n_pairs} 組高於 0.7，實際分散效果比檔數看起來小：` : ''}</p>
+      <p style="margin:8px 0 14px;display:flex;gap:6px;flex-wrap:wrap">${o.pairs.map(p => `<span class="pill">${esc(p.a)}・${esc(p.b)} ${p.corr}</span>`).join('')}</p>
+      <h2 style="font-size:.88rem">接下來的財報（預計）</h2><p class="hint">${soon.slice(0, 8).map(r => `${esc(r.show)} ${esc(r.earnings.slice(5))}`).join('　') || '沒有資料'}</p>`;
+    if (OPEN && $('#news')) loadNews(OPEN);
+  }
+  function row(r) {
+    const open = OPEN === r.code, ok = r.price != null;
+    return `<tr class="r" data-c="${esc(r.code)}"><td class="nm"><button aria-expanded="${open}">${esc(r.show)}</button><small>${esc(r.name)}</small></td>
+      <td>${spark(r.spark)}</td><td class="num"><b>${num(r.price)}</b><span class="sm">${P(r.chg, 2)}</span></td>
+      <td>${ok ? `<span class="pill b-${r.buy.result}">${BUY[r.buy.result]}</span><span class="g3">${r.buy.gates.map(g => `<span class="${MC[g.state] || ''}" title="${esc(g.name)}：${MW[g.state]}">${MARK[g.state]}</span>`).join('')}</span>` : '<span class="hint">等待更新</span>'}</td><td class="num">${zone(r)}</td><td class="num">${P(r.m1)}</td>
+      <td class="num">${ok ? pct(r.off_hi) : '—'}${ok && !r.full_year ? '<span class="sm">上市以來</span>' : ''}</td><td class="num">${r.vol == null ? '—' : (r.vol * 100).toFixed(0) + '%'}</td>
+      <td class="num">${r.target && ok ? P(r.target / r.price - 1, 0) : '—'}</td><td class="num">${r.rating ? r.rating.score.toFixed(2) : '—'}</td>
+      <td class="num">${r.sa ? r.sa.score.toFixed(2) + `<span class="sm">${esc(r.sa.date.slice(5))}</span>` : '—'}</td>
+      ${D.total ? `<td class="num">${r.weight == null ? '—' : (r.weight * 100).toFixed(1) + '%'}</td><td class="num">${P(r.pnl_pct)}</td>` : ''}</tr>${open ? detail(r) : ''}`;
+  }
+  function zone(r) {
+    const b = r.buy;
+    if (!b || b.lo == null) return '—';
+    const w = r.price > b.hi ? `現價高 ${((r.price / b.hi - 1) * 100).toFixed(1)}%` : r.price < b.lo ? `還要漲 ${((b.lo / r.price - 1) * 100).toFixed(1)}% 才站上` : '現價在區間內';
+    return `<b>${num(b.lo)}～${num(b.hi)}</b><span class="sm">${w}</span>`;
+  }
+  function hist(r) {
+    return r.plan && r.plan.length ? `<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">每日買進價紀錄（${r.plan.length} 天）</summary><table class="tbl" style="max-width:460px"><thead><tr><th>收盤日</th><th>收盤價</th><th>適合買進價</th><th>判斷</th></tr></thead><tbody>${r.plan.map(p =>
+      `<tr><td style="padding:6px 8px">${esc(p.date)}</td><td class="num" style="padding:6px 8px">${num(p.close)}</td><td class="num" style="padding:6px 8px">${p.lo == null ? '—' : num(p.lo) + '～' + num(p.hi)}</td><td style="padding:6px 8px">${BUY[p.result]}</td></tr>`).join('')}</tbody></table></details>` : '';
+  }
+  function gate(r) {
+    const b = r.buy;
+    return `<div class="gate"><h3><span class="pill b-${b.result}">${BUY[b.result]}</span> ${esc(b.next)}</h3>
+      <ol>${b.gates.map(g => `<li><b class="${MC[g.state] || ''}">${MARK[g.state]} ${esc(g.name)}（${MW[g.state]}）</b>　${esc(g.text)}</li>`).join('')}</ol>
+      ${b.notes.map(n => `<p class="hint">注意：${esc(n)}</p>`).join('')}
+      ${b.lo == null && b.zone_note && !['no', 'na'].includes(b.result) ? `<p class="hint">適合買進價：${esc(b.zone_note)}</p>` : ''}
+      ${b.stop ? `<p class="hint">適合買進價 <b class="num">${num(b.lo)}～${num(b.hi)}</b>。以 <b class="num">${num(b.ref)}</b> 買進的話，停損價 <b class="num">${num(b.stop)}</b>（買進價減 2 倍 ATR）；每 1 萬美元資金${b.per10k ? `最多買 <b class="num">${b.per10k}</b> ${r.code.endsWith('-USD') ? '顆' : '股'}，停損時約虧總資金 1% 以內，跳空大跌時可能更多` : '買 1 股，停損時就會虧超過總資金 1%'}。</p>` : ''}${hist(r)}</div>`;
+  }
+  function detail(r) {
+    const p = (l, v) => `<p><span>${l}</span><b class="num">${v}</b></p>`, eq = r.type === 'EQUITY', u = 'https://seekingalpha.com/symbol/' + encodeURIComponent(r.code.endsWith('-USD') ? r.code : r.code.replace('-', '.'));
+    return `<tr class="det"><td colspan="13"><div class="in">${r.price == null ? '' : `${gate(r)}<div class="dg"><div><h3>現況：${LV[r.level]}</h3><ul>${r.why.map(w => `<li><span class="${col(w[0])}">${w[0] > 0 ? '＋' : w[0] < 0 ? '－' : '・'}</span> ${esc(w[1])}</li>`).join('')}</ul></div>
+      <div><h3>價格</h3>${p('20／50／200 日均線', [r.ma20, r.ma50, r.ma200].map(x => num(x)).join('／'))}${p('RSI（14）', num(r.rsi, 0))}${p(r.full_year ? '一年高低' : '上市以來高低', num(r.lo) + '～' + num(r.hi))}${p('近 3 個月', P(r.m3))}${p('平均每日振幅（ATR）', r.atr == null ? '—' : num(r.atr) + `（${(r.atr / r.price * 100).toFixed(1)}%）`)}</div>
+      ${eq ? `<div><h3>基本面與預估</h3>${p('預估本益比', r.fpe > 0 ? num(r.fpe, 1) : r.fpe < 0 ? '預估虧損' : '—')}${p('營收年增率', P(r.rev_g))}${p('營業利益率', pct(r.op_margin))}${p('明年 EPS 近 90 天修正', P(r.rev1))}${p('分析師目標價', r.target ? `${num(r.target_lo, 0)}～${num(r.target_hi, 0)}，平均 ${num(r.target, 0)}` : '—')}${p('放空佔流通股', r.short_pct == null ? '—' : (r.short_pct * 100).toFixed(1) + '%')}${p('下次財報（預計）', esc(r.earnings || '—'))}</div>` : ''}</div>`}
+      <form class="edit" data-c="${esc(r.code)}"><label>股數 <input type="number" step="any" min="0" name="shares" value="${r.shares ?? ''}"></label><label>平均成本（美元） <input type="number" step="any" min="0" name="cost" value="${r.cost ?? ''}"></label><button class="btn">儲存</button><button type="button" class="btn sub" data-rm>移除</button></form>
+      <div class="news" id="news"><p class="hint">新聞讀取中…</p></div>
+      <div class="links">${r.code.endsWith('-USD') ? '' : `<a href="/?ticker=${encodeURIComponent(r.code)}">本站個股分析</a>`}<a href="${u}" target="_blank" rel="noopener">Seeking Alpha ↗</a></div></div></td></tr>`;
+  }
+  async function loadNews(code) {
+    const li = (t, url, sub) => /^https:\/\//.test(url || '') ? `<li><a href="${esc(url)}" target="_blank" rel="noopener">${esc(t)}</a><small>${esc(sub)}</small></li>` : '';
+    const tm = t => t ? new Date(t).toLocaleString('zh-TW', {dateStyle: 'short', timeStyle: 'short'}) : '';
+    const get = u => fetch(u).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+    const [n, s] = await Promise.all([get('/api/news/' + encodeURIComponent(code)), ADMIN ? get('/api/quant/sa/' + encodeURIComponent(code)) : {}]);
+    if (OPEN !== code || !$('#news')) return;
+    const a = (n.articles || []).slice(0, 5).map(x => li(x.title, x.url, `${x.publisher}・${tm(x.pubTime)}`)).join('');
+    const b = (s.items || []).slice(0, 5).map(x => li(x.title, x.url, `${x.author}・${tm(x.time)}`)).join('');
+    $('#news').innerHTML = (a ? `<h3>最新新聞</h3><ul>${a}</ul>` : '<p class="hint">暫時沒有新聞</p>') + (b ? `<h3>Seeking Alpha（只有管理員看得到）</h3><ul>${b}</ul>` : '');
+  }
+  $('#list').addEventListener('click', e => {
+    const rm = e.target.closest('[data-rm]');
+    if (rm) { const c = rm.closest('form').dataset.c; if (confirm(`從清單移除 ${c}？`)) { OPEN = null; api({action: 'remove', code: c}); } return; }
+    const t = e.target.closest('tr.r'); if (!t) return;
+    OPEN = OPEN === t.dataset.c ? null : t.dataset.c; render();
+  });
+  $('#list').addEventListener('submit', e => { e.preventDefault(); const f = e.target; api({action: 'edit', code: f.dataset.c, shares: f.shares.value, cost: f.cost.value}); });
+  $('#add').onsubmit = async e => { e.preventDefault(); const v = $('#code').value.trim(); if (v && await api({action: 'add', code: v})) $('#code').value = ''; };
+  $('#ntf').onchange = e => api({action: 'notify', on: e.target.checked});
+  // 自動更新；正在填股數或打字時不重畫，避免輸入被清掉
+  setInterval(() => { if (!document.hidden && !/INPUT/.test(document.activeElement.tagName)) api(); }, 300000);
+  api();
+})();
+</script>
+</body>
+</html>

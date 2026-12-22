@@ -11,7 +11,9 @@
     <a class="appbar-link{{ ' active' if p == '/tw' }}" href="/tw">台股分析</a>
     <a class="appbar-link{{ ' active' if p.startswith('/etf') }}" href="/etf">台股ETF</a>
     <a class="appbar-link{{ ' active' if p == '/' }}" href="/">美股分析</a>
+    <a class="appbar-link{{ ' active' if p.startswith('/us/holdings') }}" href="/us/holdings">美股持股</a>
     <a class="appbar-link{{ ' active' if p.startswith('/picks') }}" href="/picks">潛力股</a>
+    <a class="appbar-link{{ ' active' if p.startswith('/quant') }}" href="/quant">五因子評等</a>
     <a class="appbar-link{{ ' active' if p.startswith('/financials') }}" href="/financials">財報分析</a>
     <a class="appbar-link{{ ' active' if p.startswith('/commodity') }}" href="/commodity">黃金原油</a>
     <a class="appbar-link{{ ' active' if p.startswith('/fear') }}" href="/fear">恐慌指標</a>

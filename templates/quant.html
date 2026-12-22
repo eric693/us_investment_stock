@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>五因子評等</title>
+<link rel="stylesheet" href="/static/css/style.css?v=13">
+{% include "_head.html" %}
+<style>
+.fw { max-width: 1240px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.fw > * { min-width: 0; }
+.card2 { background: var(--card-bg); border: 1px solid var(--card-bd); border-radius: 18px; box-shadow: var(--shadow); padding: 18px 20px; }
+.card2 h1 { font-size: 1.15rem; margin: 0 0 6px; }
+.hint { font-size: .78rem; color: var(--text-dim); line-height: 1.7; margin: 0; }
+.hint a, .links a { color: var(--accent, #6d5dfc); }
+.up { color: var(--red); } .dn { color: var(--green); }
+.bar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.bar input, .bar select { height: 38px; padding: 0 12px; border: 1px solid var(--card-bd2); border-radius: 10px; background: var(--surface-1); color: var(--text); font: inherit; font-size: .86rem; }
+.bar input { flex: 1 1 200px; min-width: 0; }
+.scroll { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: .84rem; }
+.tbl th { color: var(--text-dim); font-weight: 600; font-size: .74rem; padding: 8px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: center; }
+.tbl td { padding: 9px 6px; text-align: center; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl th:nth-child(2), .tbl td:nth-child(2) { text-align: left; }
+.tbl tr.r { cursor: pointer; } .tbl tr.r:hover td { background: var(--surface-1); }
+.tbl .num { font-family: 'JetBrains Mono', monospace; }
+.nm button { all: unset; cursor: pointer; font-weight: 700; } .nm button:focus-visible { outline: 2px solid #6d5dfc; border-radius: 4px; }
+.nm small { display: block; color: var(--text-dim); font-size: .7rem; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.pill { display: inline-block; font-size: .76rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--surface-1); color: var(--text-mid); }
+.l-top, .l-up { background: var(--red-soft); color: var(--red); } .l-down, .l-low { background: rgba(5,150,105,.12); color: var(--green); }
+.g { font: 700 .82rem 'JetBrains Mono', monospace; } .gA { color: var(--red); } .gD, .gF { color: var(--green); }
+.det td { text-align: left !important; white-space: normal; background: var(--surface-1); padding: 16px; }
+.fs { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
+.fs h4, .sa h4 { margin: 0 0 6px; font-size: .84rem; }
+.fs div p { display: flex; justify-content: space-between; gap: 8px; margin: 3px 0; font-size: .76rem; color: var(--text-mid); }
+.links { margin: 14px 0; display: flex; gap: 16px; flex-wrap: wrap; font-size: .82rem; }
+.sa ul { list-style: none; margin: 0; padding: 0; } .sa li { padding: 7px 0; border-top: 1px solid var(--line); font-size: .84rem; }
+.sa a { color: var(--text); } .sa small { display: block; color: var(--text-dim); font-size: .72rem; }
+.more { display: block; margin: 14px auto 0; height: 36px; padding: 0 18px; border: 1px solid var(--card-bd2); border-radius: 10px; background: var(--surface-1); color: var(--text); font: inherit; cursor: pointer; }
+@media (max-width: 600px) { .fw { padding: 10px; } .card2 { padding: 14px; } }
+</style>
+</head>
+<body>
+{% include "_appbar.html" %}
+<main class="fw">
+  <section class="card2">
+    <h1>美股五因子評等</h1>
+    <p class="hint">用估值、成長、獲利、動能、預估修正五個面向，和同產業的股票比較後排名，5 分最高。
+      做法參考 Seeking Alpha Quant 的五個面向，但資料與公式是本站自己的，<b>不是 Seeking Alpha 的評等</b>；也還沒有經過回測，請當作篩選起點，不是買賣訊號。</p>
+    <div class="bar">
+      <input id="q" type="search" placeholder="搜尋代碼或公司名稱" aria-label="搜尋代碼或公司名稱">
+      <select id="sec" aria-label="產業"><option value="">全部產業</option></select>
+      <select id="lv" aria-label="評等"><option value="">全部評等</option><option value="top">強</option><option value="up">偏強</option><option value="mid">中性</option><option value="down">偏弱</option><option value="low">弱</option></select>
+      <select id="sort" aria-label="排序"><option value="rating">依總分</option><option value="upside">依目標價空間</option></select>
+    </div>
+  </section>
+  <section class="card2">
+    <details id="mineBox"><summary style="cursor:pointer;font-weight:700;font-size:.9rem">我的 Seeking Alpha Quant 分數 <span class="hint" id="mineN"></span></summary>
+      <p class="hint" style="margin:10px 0">把你在 Seeking Alpha 看到的分數貼進來：一行一檔「代碼 分數」，或直接貼含 Symbol 與 Quant 欄的表格。只存在你的帳號，其他人看不到。</p>
+      <textarea id="mineT" rows="4" aria-label="貼上分數" placeholder="AVGO 4.75&#10;AMZN 4.86" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--card-bd2);border-radius:10px;background:var(--surface-1);color:var(--text);font:.86rem 'JetBrains Mono',monospace"></textarea>
+      <div class="bar" style="margin-top:8px;align-items:center"><label class="hint">分數日期 <input type="date" id="mineD" style="flex:none"></label><button class="more" style="margin:0" id="mineS">匯入</button><button class="more" style="margin:0" id="mineX">全部清除</button><span class="hint" id="mineM" aria-live="polite"></span></div>
+      <div id="mineL" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"></div>
+    </details>
+  </section>
+  <section class="card2"><p class="hint" id="meta" aria-live="polite">讀取中…</p><div class="scroll" id="list"></div></section>
+</main>
+<script>
+(function () {
+  const ADMIN = {{ (current_user and current_user.role == 'admin')|tojson }};
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const pct = v => v == null ? '—' : (v > 0 ? '+' : '') + (v * 100).toFixed(1) + '%';
+  const col = v => v > 0 ? 'up' : v < 0 ? 'dn' : '';
+  let MINE = {}, D = null, OPEN = null, N = 50;
+
+  async function load() {
+    try {
+      const r = await fetch('/api/quant');
+      if (r.status === 401) { location.href = '/login?next=/quant'; return; }
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      D = d;
+      [...new Set(D.rows.map(x => x.sector))].sort().forEach(s => $('#sec').add(new Option(s, s)));
+      const want = new URLSearchParams(location.search).get('code');
+      if (want) { $('#q').value = want; OPEN = want.toUpperCase(); }
+      render();
+    } catch (e) { $('#meta').textContent = e.message; }
+  }
+  const hasMine = () => Object.keys(MINE).length > 0;
+  async function mine(method, body) {
+    const r = await fetch('/api/quant/mine', method ? {method, headers: {'Content-Type': 'application/json'}, body: body && JSON.stringify(body)} : {}), d = await r.json();
+    if (!r.ok) { $('#mineM').textContent = d.error; return; }
+    MINE = d.items;
+    const e = Object.entries(MINE).sort((a, b) => b[1].score - a[1].score);
+    $('#mineN').textContent = e.length ? `${e.length} 檔` : '尚未匯入';
+    $('#mineL').innerHTML = e.map(([c, v]) => `<span class="pill l-${v.score >= 3.5 ? 'up' : v.score < 2.5 ? 'down' : ''}" title="${esc(v.date)}">${esc(c)} ${v.score.toFixed(2)}</span>`).join('');
+    $('#mineM').textContent = d.added ? `已匯入 ${d.added} 檔` : '';
+    if (d.added) $('#mineT').value = '';
+    render();
+  }
+  $('#mineD').value = new Date().toLocaleDateString('sv');
+  $('#mineS').onclick = () => mine('POST', {text: $('#mineT').value, date: $('#mineD').value});
+  $('#mineX').onclick = () => { if (confirm('確定清除全部匯入的分數？')) mine('DELETE'); };
+  function render() {
+    if (!D) return;
+    const q = $('#q').value.trim().toLowerCase(), s = $('#sec').value, l = $('#lv').value, k = $('#sort').value;
+    const rows = D.rows.filter(r => (!q || r.code.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)) && (!s || r.sector === s) && (!l || r.level === l))
+      .sort((a, b) => (b[k] ?? -9) - (a[k] ?? -9));
+    $('#meta').textContent = `收盤價 ${D.date}・S&P 500 與 Nasdaq-100 共 ${D.total} 檔，已評分 ${D.scored} 檔・符合 ${rows.length} 檔・財務資料最舊 ${D.oldest}`;
+    $('#list').innerHTML = rows.length ? `<table class="tbl"><thead><tr><th>名次</th><th>股票</th><th>總分</th><th>評等</th>${D.factors.map(f => `<th>${f.name}</th>`).join('')}${hasMine() ? '<th>SA Quant</th>' : ''}<th>收盤價</th><th>分析師目標價空間</th></tr></thead><tbody>${
+      rows.slice(0, N).map(r => `<tr class="r" data-c="${esc(r.code)}"><td class="num">${r.rank}</td><td class="nm"><button aria-expanded="${OPEN === r.code}">${esc(r.code)}</button><small>${esc(r.name)}</small></td>
+        <td class="num"><b>${r.rating.toFixed(2)}</b></td><td><span class="pill l-${r.level}">${r.level_name}</span></td>
+        ${D.factors.map(f => { const g = r.grades[f.key]; return `<td class="g g${g ? g[0] : ''}">${g || '—'}</td>`; }).join('')}
+        ${hasMine() ? `<td class="num">${MINE[r.code] ? `${MINE[r.code].score.toFixed(2)}<small class="hint" style="display:block">${esc(MINE[r.code].date)}</small>` : '—'}</td>` : ''}<td class="num">${r.close.toFixed(2)}</td><td class="num ${col(r.upside)}">${pct(r.upside)}</td></tr>${OPEN === r.code ? detail(r) : ''}`).join('')}</tbody></table>
+      ${rows.length > N ? '<button class="more" id="more">顯示更多</button>' : ''}` : '<p class="hint" style="padding:30px 0;text-align:center">沒有符合條件的股票</p>';
+    if ($('#more')) $('#more').onclick = () => { N += 100; render(); };
+    if (ADMIN && $('#sa')) loadSA(OPEN);
+  }
+  function detail(r) {
+    const u = 'https://seekingalpha.com/symbol/' + encodeURIComponent(r.code.replace('-', '.'));
+    return `<tr class="det"><td colspan="12"><div class="fs">${D.factors.map(f => `<div><h4>${f.name}　${r.grades[f.key] || '—'}</h4>${f.metrics.map(m => `<p><span>${m.name}</span><b>${pct(r.raw[m.key])}</b></p>`).join('')}</div>`).join('')}</div>
+      <p class="hint" style="margin-top:10px">${esc(r.sector)}・${r.analysts ? `${r.analysts} 位分析師平均目標價 ${r.target == null ? '—' : r.target.toFixed(2)}・` : ''}財務資料更新 ${esc(r.updated)}</p>
+      <div class="links"><a href="/?ticker=${encodeURIComponent(r.code)}">本站個股分析</a><a href="${u}" target="_blank" rel="noopener">Seeking Alpha 個股頁 ↗</a><a href="${u}/ratings/quant-ratings" target="_blank" rel="noopener">官方 Quant 評等（需訂閱）↗</a></div>
+      ${ADMIN ? '<div class="sa"><h4>Seeking Alpha 最新文章</h4><div id="sa"><p class="hint">讀取中…</p></div><p class="hint">來源：Seeking Alpha RSS，條款限個人非商業使用，只有管理員看得到。</p></div>' : ''}</td></tr>`;
+  }
+  async function loadSA(code) {
+    let h;
+    try {
+      const r = await fetch('/api/quant/sa/' + encodeURIComponent(code)), d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      h = d.items.length ? `<ul>${d.items.map(i => `<li><a href="${esc(i.url)}" target="_blank" rel="noopener">${esc(i.title)}</a><small>${i.kind === 'article' ? '分析文章' : '新聞'}・${esc(i.author)}${i.time ? '・' + new Date(i.time).toLocaleString('zh-TW', {dateStyle: 'short', timeStyle: 'short'}) : ''}</small></li>`).join('')}</ul>` : '<p class="hint">目前沒有文章</p>';
+    } catch (e) { h = `<p class="hint">${esc(e.message)}</p>`; }
+    if (OPEN === code && $('#sa')) $('#sa').innerHTML = h;
+  }
+  $('#list').onclick = e => { const t = e.target.closest('tr.r'); if (!t) return; OPEN = OPEN === t.dataset.c ? null : t.dataset.c; render(); };
+  ['q', 'sec', 'lv', 'sort'].forEach(i => $('#' + i).addEventListener('input', () => { N = 50; render(); }));
+  load(); mine();
+})();
+</script>
+</body>
+</html>

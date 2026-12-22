@@ -28,3 +28,7 @@ tdcc.db*
 .nsf_cache/
 txf.db*
 .txf_sync.lock
+quant.db*
+.quant.lock
+us_watch.db*
+.us_watch.lock
