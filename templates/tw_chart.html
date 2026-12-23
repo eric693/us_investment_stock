@@ -58,7 +58,9 @@ body { display: flex; flex-direction: column; overflow: hidden; }
        font-family: 'JetBrains Mono', monospace; font-size: .8rem; }
 
 /* 圖表 */
-.chart-box { flex: 1; position: relative; min-height: 0; overflow: hidden; }
+.chart-col { overflow-y: auto; }
+.chart-col > * { flex-shrink: 0; }
+.chart-box { flex: 1 0 auto; position: relative; min-height: 300px; overflow: hidden; }
 #chart { position: absolute; inset: 6px 4px 4px 4px; }
 .pbtn { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--card-bd2); background: var(--surface-1); color: var(--text); font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; }
 .pbtn:hover { border-color: var(--accent); }
@@ -87,7 +89,6 @@ kbd { font-family: 'JetBrains Mono', monospace; border: 1px solid var(--card-bd2
 /* 台指期策略回測 */
 .bt { padding: 12px 16px; display: none; flex-direction: column; gap: 10px; flex-shrink: 0; }
 /* 台指期：圖表保留足夠高度，回測卡片往下捲 */
-body.fut .chart-col { overflow-y: auto; }
 body.fut .chart-box { flex: 0 0 auto; height: max(480px, calc(100vh - 300px)); }
 body.fut .stock-only { display: none; }
 .bt .pf select { width: auto; }
@@ -122,6 +123,10 @@ body.fut .stock-only { display: none; }
 .side-item.cur { background: rgba(109,93,252,.14); box-shadow: inset 3px 0 0 var(--accent); }
 .side-item .c { font-family: 'JetBrains Mono', monospace; font-size: .76rem; color: var(--gold); width: 48px; flex-shrink: 0; }
 .side-item .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 700px) {      /* 手機：工具列一排左右滑，空間留給圖 */
+  .tools { flex-wrap: nowrap; overflow-x: auto; } .tools > .grp, .tools .seg { flex-wrap: nowrap; flex-shrink: 0; } .tools > .grp { white-space: nowrap; }
+  .legend { font-size: .64rem; gap: 2px 8px; }
+}
 @media (max-width: 1000px) { .side { display: none; } .main { padding: 8px; } .ohlc { display: none; } }
 /* 嵌入台股分析頁時：只留工具列與圖表 */
 body.embed .appbar, body.embed .side, body.embed .head, body.embed .foot, body.embed .wheel-grp { display: none !important; }
@@ -157,6 +162,7 @@ body.embed::before { display: none; }
       <div class="grp" id="unitGrp"><b>持股單位</b><span class="seg"><button data-unit="lots">張</button><button data-unit="pct">%</button></span></div>
       <div class="grp" id="holdGrp"><b>持股均線</b><input class="inp" id="holdN" type="number" min="2" max="60" title="法人持股均線天數（3 或 5，可自訂）"><span>日</span></div>
       <div class="grp"><button class="help-btn" data-help="chart.basic"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4"/><path d="M12 17.3h.01"/></svg>操作說明</button></div>
+      <div class="grp"><b>K 線疏密</b><span class="seg" id="densSeg"></span></div>
       <div class="grp wheel-grp"><b>滾輪</b><span class="seg"><button data-wheel="switch" title="在圖上滾動滑鼠滾輪切換上一檔 / 下一檔">換股</button><button data-wheel="zoom" title="在圖上滾動滑鼠滾輪縮放 K 線">縮放</button></span></div>
     </div>
     <div class="chart-box card2" id="box">
@@ -233,7 +239,7 @@ const EMBED = QS.get('embed') === '1';
 const CFG_KEY = EMBED ? 'twChartCfgEmbed' : 'twChartCfg';
 const INTRADAY = ['1', '5', '15', '60'];
 const cfg = Object.assign({period:'D', ma:[5,10,20,60,120,240], boll:true, sar:false, dc:false, signals:true,
-  panes:['vol','kdj','trust','foreign'], holdN:5, holdUnit:'lots', wheel: EMBED ? 'zoom' : 'switch', bars:120}, ls.get(CFG_KEY, {}));
+  panes:['vol','kdj','trust','foreign'], holdN:5, holdUnit:'lots', wheel: EMBED ? 'zoom' : 'switch', dens:10}, ls.get(CFG_KEY, {}));
 cfg.p = Object.assign(JSON.parse(JSON.stringify(DEF_P)), cfg.p || {});
 const DEF_ST = {on: true, kind: 'ma', side: 'long', contract: 'TX', slip: 1, sess: 'day', p: {st: {n: 10, k: 3}, dc: {n: 20, m: 10}, ma: {f: 10, s: 30}, on: {ma: 0}}};
 if (!cfg.st && !cfg.panes.includes('eq')) cfg.panes.push('eq');
@@ -242,6 +248,12 @@ cfg.st = Object.assign(JSON.parse(JSON.stringify(DEF_ST)), cfg.st || {});
 cfg.st.p = Object.assign(JSON.parse(JSON.stringify(DEF_ST.p)), cfg.st.p);
 // 均線開關存的是「第幾條」：舊設定存的是天數，換成索引
 cfg.maOn = Array.isArray(cfg.maOn) ? cfg.maOn : cfg.p.ma.map((n, i) => (cfg.ma || []).includes(n) ? i : -1).filter(i => i >= 0);
+if (!cfg.v2) {      // 六條均線加布林全開太密：沒改過預設的人改成 3 條均線、關布林，其他人的選擇不動
+  if (cfg.maOn.length === 6) { cfg.maOn = [0, 2, 3]; cfg.boll = false; }
+  delete cfg.bars; cfg.v2 = true;
+}
+const DENS = [[15, '寬鬆'], [10, '適中'], [5, '密集']];      // 每根 K 棒的寬度（像素）
+let px = null;      // 目前縮放的寬度；換股時沿用，重新整理回到 cfg.dens
 if (EMBED) { cfg.wheel = 'zoom'; document.body.classList.add('embed'); }
 if (QS.get('period') && ['1','5','15','60','D','W','M'].includes(QS.get('period'))) cfg.period = QS.get('period');
 const saveCfg = () => ls.set(CFG_KEY, cfg);
@@ -516,8 +528,9 @@ function build() {
   if (chart) { range = chart.timeScale().getVisibleLogicalRange(); chart.remove(); }
   legendFns = [];
   document.querySelectorAll('.legend').forEach(e => e.remove());
-  const bars = DATA.bars;
+  const bars = DATA.bars, plotW = () => Math.max(200, box.clientWidth - 70);      // 扣掉右邊價格軸
   if (!bars.length) { $('#loading').textContent = '查無 K 線資料'; $('#loading').style.display = 'flex'; return; }
+  $('#box').style.minHeight = 300 + 60 * panesFor().filter(([k]) => cfg.panes.includes(k)).length + 'px';      // 副圖多時往下捲，不壓扁主圖
   chart = LC.createChart(box, {
     autoSize: true,
     layout: {background: {color: Theme.css('--card-bg')}, textColor: Theme.css('--text-mid'), fontSize: 11, attributionLogo: false,
@@ -722,12 +735,17 @@ function build() {
       if (cfg.signals && cfg.period === 'D') {
         for (let i = 1; i < bars.length; i++) {
           if (crossUp(h, m, i))
-            markers.push({time: bars[i].time, position: 'belowBar', color: UP, shape: 'arrowUp', text: label.slice(0, 2) + 'B'});
+            markers.push({time: bars[i].time, position: 'belowBar', color: UP, shape: 'arrowUp', text: label[0], sig: true});
           else if (crossDn(h, m, i))
-            markers.push({time: bars[i].time, position: 'aboveBar', color: DN, shape: 'arrowDown', text: label.slice(0, 2) + 'S'});
+            markers.push({time: bars[i].time, position: 'aboveBar', color: DN, shape: 'arrowDown', text: label[0], sig: true});
         }
       }
     }
+  }
+  // 同一天同方向的法人訊號併成一個箭頭（外投），避免文字疊在一起
+  for (let i = markers.length - 1; i > 0; i--) {
+    const k = markers[i].sig ? markers.findIndex(x => x.sig && x.time === markers[i].time && x.position === markers[i].position) : i;
+    if (k < i) { markers[k].text += markers[i].text; markers.splice(i, 1); }
   }
   if (code === 'TAIEX' && NSF_ROUNDS && ['D', 'W', 'M'].includes(cfg.period)) {
     const at = d => { const b = bars.find(x => x.day >= d); return b ? b.time : null; };
@@ -744,14 +762,17 @@ function build() {
 
   // 版面：主圖較高，副圖平均
   const panes = chart.panes();
-  panes.forEach((pn, i) => pn.setStretchFactor(i === 0 ? Math.max(2, panes.length * 0.9) : 1));
+  panes.forEach((pn, i) => pn.setStretchFactor(i === 0 ? Math.max(2, (panes.length - 1) * 1.4) : 1));
 
   const n = bars.length;
   if (range && cfg._keepRange) chart.timeScale().setVisibleLogicalRange(range);
-  else chart.timeScale().setVisibleLogicalRange({from: Math.max(0, n - cfg.bars), to: n + 3});
+  else {
+    const w = plotW();
+    chart.timeScale().setVisibleLogicalRange({from: n + 3 - Math.max(20, w / (px || cfg.dens * (w < 500 ? .8 : 1))), to: n + 3});
+  }
   cfg._keepRange = false;
   chart.timeScale().subscribeVisibleLogicalRangeChange(r => {
-    if (r) { cfg.bars = Math.max(20, Math.round(r.to - r.from - 3)); saveCfg(); }
+    if (r && r.to > r.from) px = plotW() / (r.to - r.from);
   });
   chart.subscribeCrosshairMove(param => {
     const i = param.logical != null && param.time != null ? Math.round(param.logical) : n - 1;
@@ -1000,6 +1021,7 @@ $('#star').onclick = async () => {
 // ── 工具列 ──
 function renderTools() {
   document.querySelectorAll('[data-period]').forEach(b => b.classList.toggle('on', b.dataset.period === cfg.period));
+  $('#densSeg').innerHTML = DENS.map(([v, l]) => `<button data-dens="${v}" class="${cfg.dens === v ? 'on' : ''}">${l}</button>`).join('');
   document.querySelectorAll('[data-wheel]').forEach(b => b.classList.toggle('on', b.dataset.wheel === cfg.wheel));
   document.querySelectorAll('[data-unit]').forEach(b => b.classList.toggle('on', b.dataset.unit === cfg.holdUnit));
   $('#unitGrp').style.display = IS_INDEX() || IS_FUT() ? 'none' : '';
@@ -1018,12 +1040,12 @@ function renderTools() {
   $('#mainToggles').innerHTML = `<span class="tg${cfg.boll ? ' on' : ''}" data-flag="boll"><i style="background:var(--text-dim)"></i>布林</span>` +
     `<span class="tg${cfg.sar ? ' on' : ''}" data-flag="sar"><i style="background:var(--accent)"></i>SAR</span>` +
     `<span class="tg${cfg.dc ? ' on' : ''}" data-flag="dc"><i style="background:#38bdf8"></i>唐奇安</span>` +
-    (IS_FUT() ? '' : `<span class="tg${cfg.signals ? ' on' : ''}" data-flag="signals" title="在日 K 上標示：法人持股線穿越持股均線">選股訊號</span>`);
+    (IS_FUT() ? '' : `<span class="tg${cfg.signals ? ' on' : ''}" data-flag="signals" title="在日 K 上標示：法人持股線穿越持股均線（投＝投信、外＝外資；向上箭頭＝買超轉強、向下＝轉弱）">選股訊號</span>`);
   $('#paneToggles').innerHTML = '<b>副圖</b>' + panesFor().map(([k, l]) => `<span class="tg${cfg.panes.includes(k) ? ' on' : ''}" data-pane="${k}">${HOLD_COLOR[k] ? `<i style="background:${HOLD_COLOR[k]}"></i>` : ''}${IS_INDEX() ? l.replace('持股', '買賣超') : l}</span>`).join('');
   $('#holdN').value = cfg.holdN;
 }
 document.querySelector('.tools').addEventListener('click', e => {
-  const t = e.target.closest('[data-period],[data-wheel],[data-ma],[data-flag],[data-pane],[data-unit],[data-st]');
+  const t = e.target.closest('[data-period],[data-dens],[data-wheel],[data-ma],[data-flag],[data-pane],[data-unit],[data-st]');
   if (!t) return;
   if (t.dataset.st) {
     const k = t.dataset.st, v = t.dataset.v;
@@ -1034,6 +1056,7 @@ document.querySelector('.tools').addEventListener('click', e => {
     return;
   }
   if (t.dataset.period) { cfg.period = t.dataset.period; saveCfg(); renderTools(); return load(); }
+  if (t.dataset.dens) { cfg.dens = +t.dataset.dens; px = null; saveCfg(); renderTools(); if (DATA) build(); return; }
   if (t.dataset.wheel) { cfg.wheel = t.dataset.wheel; }
   if (t.dataset.unit) { cfg.holdUnit = t.dataset.unit; }
   if (t.dataset.ma) { const k = +t.dataset.ma; cfg.maOn = cfg.maOn.includes(k) ? cfg.maOn.filter(x => x !== k) : cfg.maOn.concat(k); }

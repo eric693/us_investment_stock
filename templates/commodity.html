@@ -338,7 +338,7 @@
       candle.createPriceLine({price: p.entry, color: Theme.css('--text-mid'), lineWidth: 1, lineStyle: LC.LineStyle.Dotted, axisLabelVisible: true, title: '進場'});
       candle.createPriceLine({price: p.target, color: '#d97706', lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: true, title: '目標 2R'});
     }
-    const n = d.bars.length, show = {'1h': 240, '4h': 220, '1d': 260}[d.tf];
+    const n = d.bars.length, show = Math.max(40, Math.round((box.clientWidth - 80) / 8));      // 每根約 8px，不隨螢幕變密
     chart.timeScale().setVisibleLogicalRange({from: n - show, to: n + 6});
   }
 
