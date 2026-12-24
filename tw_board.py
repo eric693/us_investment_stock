@@ -31,6 +31,7 @@ from flask import Blueprint, jsonify, request, render_template
 
 import userdata
 import notify
+import yahoo_fix
 
 bp = Blueprint('tw_board', __name__)
 
@@ -1831,7 +1832,8 @@ def _yf_bars_symbol(sym, period):
     hit = _bar_cache.get(key)
     if hit and time.time() - hit[0] < cfg[2]:
         return hit[1]
-    h = yf.Ticker(sym).history(period=cfg[0], interval=cfg[1], auto_adjust=False)
+    h = (yahoo_fix.daily(sym, auto_adjust=False, period=cfg[0]) if cfg[1] == '1d' else
+         yf.Ticker(sym).history(period=cfg[0], interval=cfg[1], auto_adjust=False))
     if h is None or h.empty:
         return []
     h = h.dropna(subset=['Open', 'High', 'Low', 'Close'])

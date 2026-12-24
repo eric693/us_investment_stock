@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>台股投資分析儀表板</title>
 <script src="https://cdn.plot.ly/plotly-2.26.0.min.js"></script>
-<link rel="stylesheet" href="/static/css/style.css?v=13">
+<link rel="stylesheet" href="/static/css/style.css?v=14">
 {% include "_head.html" %}
 <script src="/static/js/pickcard.js?v=1" defer></script>
 <style>
@@ -2794,6 +2794,7 @@ function renderTickStats(d) {
   const vBig   = bars.map(b => b.cat==='big'   ? b.volume : 0);
   const vMid   = bars.map(b => b.cat==='mid'   ? b.volume : 0);
   const vSmall = bars.map(b => b.cat==='small' ? b.volume : 0);
+  document.getElementById('tickStatsPanel').innerHTML = '';
   Plotly.newPlot('tickStatsPanel', [
     { type:'bar', name:'大單(≥100張)', x:times, y:vBig,   marker:{color:'#e84646'} },
     { type:'bar', name:'中單(10~99張)',x:times, y:vMid,   marker:{color:'#ffa000'} },

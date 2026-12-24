@@ -37,6 +37,7 @@ import notify
 import picks
 import quant
 import userdata
+import yahoo_fix
 
 bp = Blueprint('us_watch', __name__)
 
@@ -377,12 +378,12 @@ def refresh(codes):
             if fresh:
                 f = fresh
                 _save('fund', code, f)
-        df = quant._guard(lambda: yf.Ticker(code).history(period='2y', interval='1d', auto_adjust=True))
+        df = quant._guard(lambda: yf.Ticker(code).history(period='2y', interval='1d', auto_adjust=True, keepna=True))
         if df is None or df.empty or not f:
             continue
-        df = df.dropna(subset=['Close'])
-        if is_crypto(code):
-            df = _fill_crypto(df, code)
+        df = _fill_crypto(df.dropna(subset=['Close']), code) if is_crypto(code) else quant._guard(lambda: yahoo_fix.fill_missing(df, code))
+        if df is None or df.empty:
+            continue
         t = technicals(df, code)
         lv, why = verdict(t, f)
         rets = df['Close'].pct_change().dropna().tail(120)
@@ -598,7 +599,7 @@ def update_track():
     if not todo:
         return
     start = str((pd.Timestamp(min(d for _, d in todo)) - pd.Timedelta(days=7)).date())
-    hist = lambda c: closed_bars(quant._guard(lambda: yf.Ticker(c).history(start=start, interval='1d', auto_adjust=True)).dropna(subset=['Open', 'Close']), c)
+    hist = lambda c: closed_bars(quant._guard(lambda: yahoo_fix.daily(c, start=start)).dropna(subset=['Open', 'Close']), c)
     spy = hist('SPY')
     for c, d in todo:
         r = follow(hist(c), spy, d, plans[c])

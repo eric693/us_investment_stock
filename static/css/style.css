@@ -837,7 +837,9 @@ a:hover { text-decoration: underline; }
   .news-grid { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 900px) {
-  .stock-header  { grid-template-columns: 1fr; }
+  .stock-header  { grid-template-columns: minmax(0,1fr); }
+  .header-center { text-align: left; min-width: 0; }
+  .header-center .header-btns { justify-content: flex-start; }
   .three-col     { grid-template-columns: 1fr 1fr; }
   .strategy-grid { grid-template-columns: 1fr; }
   .sample-grid   { grid-template-columns: repeat(2,1fr); }
@@ -905,7 +907,7 @@ a:hover { text-decoration: underline; }
 .wl-rm:hover { color: var(--red); }
 
 /* ── Header Buttons ──────────────────────────────────────────────── */
-.header-btns { display: flex; gap: 6px; margin-top: 8px; }
+.header-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 8px; }
 .watch-btn, .alert-btn {
   padding: 5px 12px; border-radius: 6px; border: 1px solid var(--card-bd2);
   background: var(--surface-2); color: var(--text-dim);
@@ -1273,11 +1275,11 @@ a.mkt-chip:hover { border-color: var(--accent); }
 @media (max-width: 860px) { .mkt-chip b { display: none; } }
 
 /* 連結多：中等寬度先縮小間距；再窄（平板、手機）就把頁面連結換到第二排（可左右滑），第一排右側的大盤小卡空間不夠時自動截斷 */
-@media (max-width: 1640px) and (min-width: 1421px) {
+@media (max-width: 1900px) and (min-width: 1681px) {
   .appbar-link { padding: 7px 7px; font-size: .8rem; }
   .appbar-link.active::after { left: 7px; right: 7px; }
 }
-@media (max-width: 1420px) {
+@media (max-width: 1680px) {
   .appbar { flex-wrap: wrap; height: auto; padding: 8px 12px 0; row-gap: 4px; }
   .appbar-links { order: 3; flex: 0 0 calc(100% + 24px); margin: 0 -12px; padding: 0 8px 6px; }
   .appbar-right { flex: 1 1 0; min-width: 0; justify-content: flex-end; gap: 8px; }

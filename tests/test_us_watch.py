@@ -296,3 +296,35 @@ def test_update_track(client, w, monkeypatch):
     day(date='2026-12-18', price=104); w.update_track()
     d = client.get('/api/us/track').get_json()
     assert (d['n'], d['days']) == (1, 2) and d['ret'] == pytest.approx(.04) and d['spy'] == pytest.approx(.04)      # 同一檔持有中不重複開
+
+
+def test_blank_previous_day_is_filled_from_hourly(w, monkeypatch):
+    """Yahoo 盤中把昨天那根日線留空時，漲跌要跟昨天比，不是跟前天比。"""
+    d = pd.bdate_range(end='2026-12-23', periods=6, tz='America/New_York')
+    c = [10., 11., 12., 13., np.nan, 20.]
+    df = pd.DataFrame({'Open': c, 'High': c, 'Low': c, 'Close': c, 'Volume': c}, index=d)
+    i = pd.date_range('2026-12-22 09:30', periods=7, freq='h', tz='America/New_York')
+    x = [15., 16., 17., 18., 17., 16., 19.]
+    hour = pd.DataFrame({'Open': x, 'High': x, 'Low': x, 'Close': x, 'Volume': 100}, index=i)
+    calls = []
+
+    class T:
+        def __init__(self, code): pass
+        def history(self, **k):
+            calls.append(k['interval'])
+            return hour
+    monkeypatch.setattr(w.yf, 'Ticker', T)
+    out = w.yahoo_fix.fill_missing(df, 'NVDA')
+    assert len(out) == 6 and list(out.iloc[-2]) == [15, 19, 15, 19, 700]
+    hour = pd.DataFrame()                                   # 補不到：拿掉空的那天，不留 NaN
+    assert len(w.yahoo_fix.fill_missing(df, 'NVDA')) == 5
+    calls.clear()                                           # 沒有缺就不多抓
+    assert len(w.yahoo_fix.fill_missing(out, 'NVDA')) == 6 and not calls
+
+
+def test_one_year_return_with_250_bars():
+    import app
+    c = np.linspace(100, 150, 251)
+    r = app.calc_returns(pd.DataFrame({'Close': c}))
+    assert r['1Y'] == 50.0
+    assert app.calc_returns(pd.DataFrame({'Close': c[:200]}))['1Y'] is None

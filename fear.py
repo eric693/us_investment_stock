@@ -21,12 +21,12 @@ import threading
 import numpy as np
 import pandas as pd
 import requests
-import yfinance as yf
 from flask import Blueprint, jsonify, request, render_template
 
 import notify
 import userdata
 import tw_board
+import yahoo_fix
 
 bp = Blueprint('fear', __name__)
 
@@ -89,7 +89,7 @@ def _hist(sym):
 
 
 def _download(sym, period):
-    h = yf.Ticker(sym).history(period=period, interval='1d', auto_adjust=False)
+    h = yahoo_fix.daily(sym, auto_adjust=False, period=period)
     s = h['Close'].dropna()
     s.index = pd.to_datetime(s.index.tz_localize(None) if s.index.tz is not None else s.index).normalize()
     return s

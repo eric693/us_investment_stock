@@ -16,7 +16,6 @@ import threading
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
 from flask import Blueprint, jsonify, request
 
 import fa_scan
@@ -25,6 +24,7 @@ import picks
 import notify
 import tw_board
 import userdata
+import yahoo_fix
 
 bp = Blueprint('portfolio_risk', __name__)
 
@@ -44,7 +44,7 @@ def _yf_close(sym, period='1y'):
         hit = _px_cache.get((sym, period))
         if hit and time.time() - hit[0] < 6 * 3600:
             return hit[1]
-    h = yf.Ticker(sym).history(period=period, interval='1d', auto_adjust=True)
+    h = yahoo_fix.daily(sym, period=period)
     s = h['Close'].dropna() if not h.empty else pd.Series(dtype=float)
     if len(s):
         s.index = pd.to_datetime(s.index.tz_localize(None) if s.index.tz is not None else s.index).normalize()
@@ -64,7 +64,7 @@ def _bars(ticker, market):
         with picks._us_db() as con:
             df = pd.read_sql_query('SELECT date, high, low, close FROM us_daily WHERE code=? AND date>=? ORDER BY date', con, params=(code, since))
     if len(df) < 60:
-        h = yf.Ticker(ticker).history(period='1y', interval='1d', auto_adjust=True)
+        h = yahoo_fix.daily(ticker, period='1y')
         if h.empty:
             return None
         h.index = pd.to_datetime(h.index.tz_localize(None) if h.index.tz is not None else h.index).normalize()

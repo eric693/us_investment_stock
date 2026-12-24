@@ -180,10 +180,10 @@
     'background:var(--surface-1);color:var(--text-mid);font-size:.76rem;font-weight:600;cursor:pointer;white-space:nowrap}' +
     '.help-btn:hover{color:var(--accent);border-color:var(--accent)}';
 
+  var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);      // 按鈕樣式一開始就要有
   var mask, panel;
   function build() {
     if (panel) return;
-    var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
     mask = document.createElement('div'); mask.className = 'hp-mask'; mask.onclick = close;
     panel = document.createElement('aside'); panel.className = 'hp-panel'; panel.setAttribute('aria-label', '操作說明');
     document.body.appendChild(mask); document.body.appendChild(panel);

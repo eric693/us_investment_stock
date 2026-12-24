@@ -191,6 +191,7 @@ import nsf
 import txf
 import quant
 import us_watch
+import yahoo_fix
 
 
 def _hist(stock, period='1y', interval='1d', **kw):
@@ -204,7 +205,9 @@ def _hist(stock, period='1y', interval='1d', **kw):
                 return df
         except Exception as e:
             print(f'[hist] {stock.ticker}: {e}')
-    return stock.history(period=period, interval=interval, **kw)
+    if interval != '1d':
+        return stock.history(period=period, interval=interval, **kw)
+    return yahoo_fix.daily(stock.ticker, period=period, **kw)
 
 
 # ── TTL Cache ─────────────────────────────────────────────────────────
@@ -229,7 +232,7 @@ def _cache_set(key, val, ttl=300):
 def _quote_2d(sym):
     """最新收盤與前一日的漲跌幅；抓不到回 None。"""
     try:
-        h = _hist(yf.Ticker(sym), period='2d')
+        h = _hist(yf.Ticker(sym), period='5d')
         if len(h) >= 2:
             cur  = safe_float(h['Close'].iloc[-1])
             prev = safe_float(h['Close'].iloc[-2])
@@ -457,6 +460,9 @@ def calc_returns(hist):
     for label, days in [('1W', 5), ('1M', 21), ('3M', 63), ('6M', 126), ('1Y', 252)]:
         if len(c) > days:
             past = safe_float(c.iloc[-(days + 1)])
+            out[label] = round((cur / past - 1) * 100, 2) if past else None
+        elif label == '1Y' and len(c) >= 240:            # 一年的資料通常只有 250 根上下，用最早那天
+            past = safe_float(c.iloc[0])
             out[label] = round((cur / past - 1) * 100, 2) if past else None
         else:
             out[label] = None
